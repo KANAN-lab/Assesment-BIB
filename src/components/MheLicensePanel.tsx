@@ -779,7 +779,7 @@ export const MheLicensePanel: React.FC<MheLicensePanelProps> = ({ workers }) => 
                       <span className="text-[8px] font-bold mt-0.5">PDF SIO</span>
                     </div>
                   ) : (
-                    <img
+                    <img loading="lazy" decoding="async"
                       src={imagePreview}
                       alt="SIO Preview"
                       className="w-16 h-12 object-cover rounded-lg border border-zinc-700 shrink-0"

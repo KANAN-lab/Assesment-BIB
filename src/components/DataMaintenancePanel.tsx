@@ -21,6 +21,7 @@ import {
   type MaintResult,
 } from '../lib/dataMaintenanceService';
 import { SwalService } from '../domain/SwalService';
+import { PaginationBar } from './ui/PaginationBar';
 
 interface DataMaintenancePanelProps {
   workers: WorkerProfile[];
@@ -290,6 +291,9 @@ export const DataMaintenancePanel: React.FC<DataMaintenancePanelProps> = ({
 
   const [backups, setBackups] = useState<BackupMeta[]>([]);
   const [log, setLog] = useState<MaintLogEntry[]>([]);
+  const [backupsPage, setBackupsPage] = useState(1);
+  const [logPage, setLogPage] = useState(1);
+  const [maintPageSize, setMaintPageSize] = useState(10);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [backupLabel, setBackupLabel] = useState('');
@@ -499,7 +503,10 @@ export const DataMaintenancePanel: React.FC<DataMaintenancePanelProps> = ({
                   </td>
                 </tr>
               )}
-              {backups.map((b) => (
+              {(() => {
+                const safePage = Math.min(backupsPage, Math.max(1, Math.ceil(backups.length / maintPageSize)));
+                return backups.slice((safePage - 1) * maintPageSize, safePage * maintPageSize);
+              })().map((b) => (
                 <tr key={b.id} className="border-b border-zinc-800/60 align-top">
                   <td className="py-2 pr-3 text-zinc-300 whitespace-nowrap">
                     {fmtDate(b.created_at)}
@@ -539,6 +546,14 @@ export const DataMaintenancePanel: React.FC<DataMaintenancePanelProps> = ({
             </tbody>
           </table>
         </div>
+        <PaginationBar
+          currentPage={backupsPage}
+          totalItems={backups.length}
+          pageSize={maintPageSize}
+          onPageChange={setBackupsPage}
+          onPageSizeChange={setMaintPageSize}
+          itemLabel="snapshot backup"
+        />
       </div>
 
       {/* ---------------- PULIHKAN ---------------- */}
@@ -744,7 +759,10 @@ export const DataMaintenancePanel: React.FC<DataMaintenancePanelProps> = ({
           <p className="text-xs text-zinc-600">Belum ada aktivitas.</p>
         ) : (
           <ul className="space-y-1.5">
-            {log.map((l) => (
+            {(() => {
+              const safePage = Math.min(logPage, Math.max(1, Math.ceil(log.length / maintPageSize)));
+              return log.slice((safePage - 1) * maintPageSize, safePage * maintPageSize);
+            })().map((l) => (
               <li key={l.id} className="flex items-center gap-2 text-xs text-zinc-400">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                 <span className="font-bold text-zinc-200">{ACTION_LABEL[l.action] || l.action}</span>
@@ -755,6 +773,13 @@ export const DataMaintenancePanel: React.FC<DataMaintenancePanelProps> = ({
             ))}
           </ul>
         )}
+        <PaginationBar
+          currentPage={logPage}
+          totalItems={log.length}
+          pageSize={maintPageSize}
+          onPageChange={setLogPage}
+          itemLabel="riwayat pemeliharaan"
+        />
       </div>
     </div>
   );

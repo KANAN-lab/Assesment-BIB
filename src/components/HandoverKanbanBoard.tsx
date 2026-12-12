@@ -46,6 +46,7 @@ export function HandoverKanbanBoard({
   const [activeMobileTab, setActiveMobileTab] = useState<HandoverStatus>('Tertunda');
   const [showArchived, setShowArchived] = useState(false); // false = 24h filter for 'Selesai'
   const [acknowledgingId, setAcknowledgingId] = useState<string | null>(null);
+  const [columnLimits, setColumnLimits] = useState<Record<string, number>>({});
 
   const isManagementUser = useMemo(() => {
     if (!currentWorkerRole) return false;
@@ -222,7 +223,7 @@ export function HandoverKanbanBoard({
           {/* Header Card: Author & Timestamp */}
           <div className="flex justify-between items-start mb-2.5">
             <div className="flex items-center gap-2">
-              <img
+              <img loading="lazy" decoding="async"
                 src={item.author_avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${item.author_id}`}
                 alt="Author"
                 className="w-7 h-7 rounded-full bg-zinc-800 border border-zinc-700 object-cover"
@@ -554,7 +555,25 @@ export function HandoverKanbanBoard({
 
               {/* Cards Container with smooth scrolling */}
               <div className="p-3 flex-1 overflow-y-auto space-y-3 custom-scrollbar">
-                {items.map((item: ShiftHandoverEntity) => renderCard(item))}
+                {(() => {
+                  const limit = columnLimits[col.status] ?? 10;
+                  return (
+                    <>
+                      {items.slice(0, limit).map((item: ShiftHandoverEntity) => renderCard(item))}
+                      {items.length > limit && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setColumnLimits((prev) => ({ ...prev, [col.status]: limit + 10 }))
+                          }
+                          className="w-full py-2 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-[11px] font-bold text-zinc-300 transition"
+                        >
+                          Muat +10 lainnya (sisa {items.length - limit})
+                        </button>
+                      )}
+                    </>
+                  );
+                })()}
 
                 {items.length === 0 && (
                   <div className="h-full flex flex-col items-center justify-center text-zinc-600 space-y-2 py-12 opacity-60">

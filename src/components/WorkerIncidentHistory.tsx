@@ -4,6 +4,7 @@ import { X, ShieldAlert, Loader2, AlertCircle, CheckCircle2, Clock, Search } fro
 import { IncidentReport } from '../types/assessment';
 import { fetchIncidentReports } from '../lib/supabaseService';
 import { SystemConfigService } from '../domain/SystemConfigService';
+import { PaginationBar } from './ui/PaginationBar';
 
 interface WorkerIncidentHistoryProps {
   workerId: string;
@@ -41,7 +42,13 @@ export const WorkerIncidentHistory: React.FC<WorkerIncidentHistoryProps> = ({
   const [incidents, setIncidents] = useState<IncidentReport[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setPage(1);
+  }, [search]);
 
   useEffect(() => {
     fetchIncidentReports(workerId)
@@ -131,7 +138,10 @@ export const WorkerIncidentHistory: React.FC<WorkerIncidentHistoryProps> = ({
               <p className="text-zinc-600 text-xs mt-1">Laporan insiden baru bisa dibuat dari dashboard utama.</p>
             </div>
           ) : (
-            filtered.map((inc) => {
+            (() => {
+              const safePage = Math.min(page, Math.max(1, Math.ceil(filtered.length / pageSize)));
+              return filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+            })().map((inc) => {
               const sevMeta = SEVERITY_META[inc.severity] ?? SEVERITY_META.low;
               const statusMeta = STATUS_META[inc.status] ?? STATUS_META.open;
               const StatusIcon = statusMeta.Icon;
@@ -195,6 +205,16 @@ export const WorkerIncidentHistory: React.FC<WorkerIncidentHistoryProps> = ({
             })
           )}
         </div>
+        {!loading && filtered.length > 0 && (
+          <PaginationBar
+            currentPage={page}
+            totalItems={filtered.length}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="laporan insiden"
+          />
+        )}
       </div>
     </div>,
     document.body

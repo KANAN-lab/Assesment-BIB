@@ -106,7 +106,7 @@ export const AdminSupervisorApprovalPanel: React.FC<AdminSupervisorApprovalPanel
               className="p-4 rounded-xl bg-zinc-800/50 border border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
             >
               <div className="flex items-center gap-3">
-                <img
+                <img loading="lazy" decoding="async"
                   src={w.avatar}
                   alt={w.name}
                   className="w-10 h-10 rounded-lg object-cover ring-1 ring-zinc-700 shrink-0"

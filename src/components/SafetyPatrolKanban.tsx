@@ -47,6 +47,11 @@ export const SafetyPatrolKanban: React.FC<SafetyPatrolKanbanProps> = ({
   const [resolvingRecord, setResolvingRecord] = useState<SafetyPatrolRecord | null>(null);
   const [resolutionInput, setResolutionInput] = useState('');
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
+  const [columnLimits, setColumnLimits] = useState<{ open: number; in_progress: number; resolved: number }>({
+    open: 10,
+    in_progress: 10,
+    resolved: 10,
+  });
 
   const previewCloseBtnRef = useRef<HTMLButtonElement>(null);
   const resolveTextareaRef = useRef<HTMLTextAreaElement>(null);
@@ -210,7 +215,7 @@ export const SafetyPatrolKanban: React.FC<SafetyPatrolKanbanProps> = ({
             onClick={() => setPreviewPhoto(record.photoUrl!)}
             className="relative cursor-pointer rounded-lg overflow-hidden border border-zinc-800 h-24 bg-zinc-950 group"
           >
-            <img
+            <img loading="lazy" decoding="async"
               src={record.photoUrl}
               alt="Bukti Temuan Patroli"
               className="w-full h-full object-cover group-hover:scale-105 transition"
@@ -414,7 +419,18 @@ export const SafetyPatrolKanban: React.FC<SafetyPatrolKanbanProps> = ({
             {openList.length === 0 ? (
               <div className="text-center py-12 text-zinc-600 text-xs">Tidak ada temuan status Open.</div>
             ) : (
-              openList.map(renderCard)
+              <>
+                {openList.slice(0, columnLimits.open).map(renderCard)}
+                {openList.length > columnLimits.open && (
+                  <button
+                    type="button"
+                    onClick={() => setColumnLimits((prev) => ({ ...prev, open: prev.open + 10 }))}
+                    className="w-full py-2 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-[11px] font-bold text-zinc-300 transition"
+                  >
+                    Muat +10 lainnya (sisa {openList.length - columnLimits.open})
+                  </button>
+                )}
+              </>
             )}
           </div>
         </div>
@@ -437,7 +453,18 @@ export const SafetyPatrolKanban: React.FC<SafetyPatrolKanbanProps> = ({
             {inProgressList.length === 0 ? (
               <div className="text-center py-12 text-zinc-600 text-xs">Tidak ada temuan dalam pengerjaan.</div>
             ) : (
-              inProgressList.map(renderCard)
+              <>
+                {inProgressList.slice(0, columnLimits.in_progress).map(renderCard)}
+                {inProgressList.length > columnLimits.in_progress && (
+                  <button
+                    type="button"
+                    onClick={() => setColumnLimits((prev) => ({ ...prev, in_progress: prev.in_progress + 10 }))}
+                    className="w-full py-2 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-[11px] font-bold text-zinc-300 transition"
+                  >
+                    Muat +10 lainnya (sisa {inProgressList.length - columnLimits.in_progress})
+                  </button>
+                )}
+              </>
             )}
           </div>
         </div>
@@ -460,7 +487,18 @@ export const SafetyPatrolKanban: React.FC<SafetyPatrolKanbanProps> = ({
             {resolvedList.length === 0 ? (
               <div className="text-center py-12 text-zinc-600 text-xs">Belum ada temuan yang diselesaikan.</div>
             ) : (
-              resolvedList.map(renderCard)
+              <>
+                {resolvedList.slice(0, columnLimits.resolved).map(renderCard)}
+                {resolvedList.length > columnLimits.resolved && (
+                  <button
+                    type="button"
+                    onClick={() => setColumnLimits((prev) => ({ ...prev, resolved: prev.resolved + 10 }))}
+                    className="w-full py-2 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-[11px] font-bold text-zinc-300 transition"
+                  >
+                    Muat +10 lainnya (sisa {resolvedList.length - columnLimits.resolved})
+                  </button>
+                )}
+              </>
             )}
           </div>
         </div>
@@ -488,7 +526,7 @@ export const SafetyPatrolKanban: React.FC<SafetyPatrolKanbanProps> = ({
             onClick={() => setPreviewPhoto(null)}
           >
             <div className="relative max-w-3xl max-h-[88vh] m-auto space-y-3 text-center animate-scale-up" onClick={(e) => e.stopPropagation()}>
-              <img
+              <img loading="lazy" decoding="async"
                 src={previewPhoto}
                 alt="Foto Bukti Gemba Walk"
                 className="max-h-[75vh] max-w-full object-contain rounded-2xl shadow-2xl border border-zinc-800 mx-auto"

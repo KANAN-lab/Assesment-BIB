@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { PaginationBar } from './ui/PaginationBar';
 import {
   X,
   History,
@@ -127,6 +128,17 @@ export function WorkerHistoryCenterModal({
   const [kudos, setKudos] = useState<KudoEntity[]>([]);
   const [rewards, setRewards] = useState<RewardHistory[]>([]);
   const [completedSops, setCompletedSops] = useState<{ sop: SopModule; progress: WorkerSopProgress }[]>([]);
+  const [tabPage, setTabPage] = useState<number>(1);
+  const [tabPageSize, setTabPageSize] = useState<number>(10);
+
+  useEffect(() => {
+    setTabPage(1);
+  }, [activeTab, ledgerFilter]);
+
+  const paginateList = <T,>(items: T[]): T[] => {
+    const safePage = Math.min(tabPage, Math.max(1, Math.ceil(items.length / tabPageSize)));
+    return items.slice((safePage - 1) * tabPageSize, safePage * tabPageSize);
+  };
 
   const tabContainerRef = React.useRef<HTMLDivElement | null>(null);
 
@@ -774,7 +786,7 @@ export function WorkerHistoryCenterModal({
                           </div>
                         ) : (
                           <div className="space-y-2.5">
-                            {filteredEntries.map((item) => {
+                            {paginateList(filteredEntries).map((item) => {
                               const isPositive = item.amount > 0;
                               const dateObj = parseSafeDate(item.date);
                               const formattedDate = dateObj.getTime() > 0
@@ -854,6 +866,16 @@ export function WorkerHistoryCenterModal({
                                 </div>
                               );
                             })}
+                            <div className="rounded-xl border border-zinc-800 overflow-hidden">
+                              <PaginationBar
+                                currentPage={tabPage}
+                                totalItems={filteredEntries.length}
+                                pageSize={tabPageSize}
+                                onPageChange={setTabPage}
+                                onPageSizeChange={setTabPageSize}
+                                itemLabel="mutasi poin"
+                              />
+                            </div>
                           </div>
                         )}
                       </>
@@ -872,7 +894,8 @@ export function WorkerHistoryCenterModal({
                       <p className="text-xs text-zinc-500">Ajukan ide perbaikan kerja Anda melalui menu "Kaizen Inovasi".</p>
                     </div>
                   ) : (
-                    kaizens.map((item) => (
+                    <>
+                      {paginateList(kaizens).map((item) => (
                       <div key={item.id} className="bg-zinc-900/70 border border-zinc-800 rounded-2xl p-4 space-y-2.5">
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
                           <div>
@@ -916,7 +939,18 @@ export function WorkerHistoryCenterModal({
                           </div>
                         )}
                       </div>
-                    ))
+                      ))}
+                      <div className="rounded-xl border border-zinc-800 overflow-hidden">
+                        <PaginationBar
+                          currentPage={tabPage}
+                          totalItems={kaizens.length}
+                          pageSize={tabPageSize}
+                          onPageChange={setTabPage}
+                          onPageSizeChange={setTabPageSize}
+                          itemLabel="ide kaizen"
+                        />
+                      </div>
+                    </>
                   )}
                 </div>
               )}
@@ -980,7 +1014,7 @@ export function WorkerHistoryCenterModal({
                     </div>
                   ) : (
                     <div className="space-y-3">
-                      {completedSops.map(({ sop, progress }) => (
+                      {paginateList(completedSops).map(({ sop, progress }) => (
                         <div
                           key={sop.id}
                           className="bg-zinc-900/70 border border-zinc-800 rounded-2xl p-4 space-y-3 hover:border-zinc-700 transition"
@@ -1048,6 +1082,16 @@ export function WorkerHistoryCenterModal({
                           </div>
                         </div>
                       ))}
+                      <div className="rounded-xl border border-zinc-800 overflow-hidden">
+                        <PaginationBar
+                          currentPage={tabPage}
+                          totalItems={completedSops.length}
+                          pageSize={tabPageSize}
+                          onPageChange={setTabPage}
+                          onPageSizeChange={setTabPageSize}
+                          itemLabel="modul SOP"
+                        />
+                      </div>
                     </div>
                   )}
                 </div>
@@ -1063,7 +1107,8 @@ export function WorkerHistoryCenterModal({
                       <p className="text-xs text-zinc-500">Anda belum pernah mencatat laporan bahaya atau insiden K3.</p>
                     </div>
                   ) : (
-                    incidents.map((inc) => (
+                    <>
+                      {paginateList(incidents).map((inc) => (
                       <div key={inc.id} className="bg-zinc-900/70 border border-zinc-800 rounded-2xl p-4 space-y-2">
                         <div className="flex justify-between items-start">
                           <div>
@@ -1084,7 +1129,18 @@ export function WorkerHistoryCenterModal({
                           </div>
                         )}
                       </div>
-                    ))
+                      ))}
+                      <div className="rounded-xl border border-zinc-800 overflow-hidden">
+                        <PaginationBar
+                          currentPage={tabPage}
+                          totalItems={incidents.length}
+                          pageSize={tabPageSize}
+                          onPageChange={setTabPage}
+                          onPageSizeChange={setTabPageSize}
+                          itemLabel="insiden"
+                        />
+                      </div>
+                    </>
                   )}
                 </div>
               )}
@@ -1101,7 +1157,8 @@ export function WorkerHistoryCenterModal({
                       </p>
                     </div>
                   ) : (
-                    disciplinaryActions.map((action) => {
+                    <>
+                      {paginateList(disciplinaryActions).map((action) => {
                       const levelMeta = VIOLATION_META[action.violationLevel];
                       const catMeta = CATEGORY_META[action.violationCategory];
                       const statusMeta = SANCTION_STATUS_META[action.status];
@@ -1221,7 +1278,18 @@ export function WorkerHistoryCenterModal({
                           </div>
                         </div>
                       );
-                    })
+                      })}
+                      <div className="rounded-xl border border-zinc-800 overflow-hidden">
+                        <PaginationBar
+                          currentPage={tabPage}
+                          totalItems={disciplinaryActions.length}
+                          pageSize={tabPageSize}
+                          onPageChange={setTabPage}
+                          onPageSizeChange={setTabPageSize}
+                          itemLabel="catatan sanksi"
+                        />
+                      </div>
+                    </>
                   )}
                 </div>
               )}
@@ -1236,7 +1304,8 @@ export function WorkerHistoryCenterModal({
                       <p className="text-xs text-zinc-500">Catatan pergantian shift Anda akan tercatat di sini.</p>
                     </div>
                   ) : (
-                    handovers.map((h) => (
+                    <>
+                      {paginateList(handovers).map((h) => (
                       <div key={h.id} className="bg-zinc-900/70 border border-zinc-800 rounded-2xl p-4 space-y-2">
                         <div className="flex justify-between items-start">
                           <div>
@@ -1250,7 +1319,18 @@ export function WorkerHistoryCenterModal({
                           </span>
                         </div>
                       </div>
-                    ))
+                      ))}
+                      <div className="rounded-xl border border-zinc-800 overflow-hidden">
+                        <PaginationBar
+                          currentPage={tabPage}
+                          totalItems={handovers.length}
+                          pageSize={tabPageSize}
+                          onPageChange={setTabPage}
+                          onPageSizeChange={setTabPageSize}
+                          itemLabel="serah terima"
+                        />
+                      </div>
+                    </>
                   )}
                 </div>
               )}
@@ -1265,7 +1345,8 @@ export function WorkerHistoryCenterModal({
                       <p className="text-xs text-zinc-500">Kirim atau terima kudo apresiasi bersama rekan kerja Anda!</p>
                     </div>
                   ) : (
-                    kudos.map((k) => {
+                    <>
+                      {paginateList(kudos).map((k) => {
                       const isReceiver = k.receiver_id === workerId;
                       return (
                         <div key={k.id} className="bg-zinc-900/70 border border-zinc-800 rounded-2xl p-4 space-y-1.5">
@@ -1281,7 +1362,18 @@ export function WorkerHistoryCenterModal({
                           <span className="text-[10px] text-zinc-500 block">Kategori: {k.category}</span>
                         </div>
                       );
-                    })
+                      })}
+                      <div className="rounded-xl border border-zinc-800 overflow-hidden">
+                        <PaginationBar
+                          currentPage={tabPage}
+                          totalItems={kudos.length}
+                          pageSize={tabPageSize}
+                          onPageChange={setTabPage}
+                          onPageSizeChange={setTabPageSize}
+                          itemLabel="kudo"
+                        />
+                      </div>
+                    </>
                   )}
                 </div>
               )}
@@ -1296,7 +1388,8 @@ export function WorkerHistoryCenterModal({
                       <p className="text-xs text-zinc-500">Kumpulkan poin prestasi dan tukarkan dengan reward katalog!</p>
                     </div>
                   ) : (
-                    rewards.map((r) => (
+                    <>
+                      {paginateList(rewards).map((r) => (
                       <div key={r.id} className="bg-zinc-900/70 border border-zinc-800 rounded-2xl p-4 flex items-center justify-between">
                         <div>
                           <h4 className="font-bold text-xs sm:text-sm text-white">{r.itemTitle}</h4>
@@ -1329,7 +1422,18 @@ export function WorkerHistoryCenterModal({
                           </span>
                         </div>
                       </div>
-                    ))
+                      ))}
+                      <div className="rounded-xl border border-zinc-800 overflow-hidden">
+                        <PaginationBar
+                          currentPage={tabPage}
+                          totalItems={rewards.length}
+                          pageSize={tabPageSize}
+                          onPageChange={setTabPage}
+                          onPageSizeChange={setTabPageSize}
+                          itemLabel="penukaran reward"
+                        />
+                      </div>
+                    </>
                   )}
                 </div>
               )}

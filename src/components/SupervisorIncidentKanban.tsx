@@ -91,6 +91,7 @@ export const SupervisorIncidentKanban: React.FC<SupervisorIncidentKanbanProps> =
 }) => {
   const [search, setSearch] = useState('');
   const [selectedSeverity, setSelectedSeverity] = useState('all');
+  const [columnLimits, setColumnLimits] = useState<Record<string, number>>({});
 
   const filteredIncidents = incidents.filter((inc) => {
     const q = search.toLowerCase();
@@ -204,7 +205,11 @@ export const SupervisorIncidentKanban: React.FC<SupervisorIncidentKanbanProps> =
                     Kosong
                   </div>
                 ) : (
-                  colIncidents.map((inc) => {
+                  (() => {
+                    const limit = columnLimits[col.key] ?? 10;
+                    return (
+                      <>
+                        {colIncidents.slice(0, limit).map((inc) => {
                     const sevMeta = SEVERITY_META[inc.severity] ?? SEVERITY_META.low;
                     const isUpdating = updatingIncidentId === inc.id;
                     const incRewardPts = inc.incidentType === 'near_miss'
@@ -287,7 +292,7 @@ export const SupervisorIncidentKanban: React.FC<SupervisorIncidentKanbanProps> =
                         {/* Photo Thumbnail if exists */}
                         {inc.photoUrl && (
                           <div className="relative rounded-lg overflow-hidden border border-zinc-800 h-16 bg-zinc-950">
-                            <img
+                            <img loading="lazy" decoding="async"
                               src={inc.photoUrl}
                               alt="Bukti Insiden"
                               className="w-full h-full object-cover"
@@ -367,7 +372,21 @@ export const SupervisorIncidentKanban: React.FC<SupervisorIncidentKanbanProps> =
                         </div>
                       </div>
                     );
-                  })
+                  })}
+                        {colIncidents.length > limit && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setColumnLimits((prev) => ({ ...prev, [col.key]: limit + 10 }))
+                            }
+                            className="w-full py-2 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-[11px] font-bold text-zinc-300 transition"
+                          >
+                            Muat +10 lainnya (sisa {colIncidents.length - limit})
+                          </button>
+                        )}
+                      </>
+                    );
+                  })()
                 )}
               </div>
             </div>

@@ -422,7 +422,7 @@ export const IncidentReportModal: React.FC<IncidentReportModalProps> = ({
                         </div>
                       ) : photoPreview ? (
                         <div className="flex flex-col sm:flex-row items-center gap-3 w-full">
-                          <img
+                          <img loading="lazy" decoding="async"
                             src={photoPreview}
                             alt="Bukti Insiden"
                             className="w-20 h-20 object-cover rounded-xl border border-zinc-700 shrink-0"

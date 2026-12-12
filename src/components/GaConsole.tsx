@@ -9,18 +9,19 @@ import {
 import { WorkerProfile, RewardItem } from '../types/assessment';
 import { RoleEntity } from '../domain/RoleEntity';
 import { PpeService } from '../lib/ppeService';
+import { lazyWithRetry } from '../lib/lazyWithRetry';
 
-// Lazy-loaded specialized panels
-const PpeManagementPanel = React.lazy(() =>
+// Lazy-loaded specialized panels (chunk-safe retry)
+const PpeManagementPanel = lazyWithRetry(() =>
   import('./PpeManagementPanel').then((m) => ({ default: m.PpeManagementPanel }))
 );
-const Audit5sPanel = React.lazy(() =>
+const Audit5sPanel = lazyWithRetry(() =>
   import('./Audit5sPanel').then((m) => ({ default: m.Audit5sPanel }))
 );
-const AdminRewardCatalogPanel = React.lazy(() =>
+const AdminRewardCatalogPanel = lazyWithRetry(() =>
   import('./admin/AdminRewardCatalogPanel').then((m) => ({ default: m.AdminRewardCatalogPanel }))
 );
-const ExecutiveReportPanel = React.lazy(() =>
+const ExecutiveReportPanel = lazyWithRetry(() =>
   import('./ExecutiveReportPanel').then((m) => ({ default: m.ExecutiveReportPanel }))
 );
 

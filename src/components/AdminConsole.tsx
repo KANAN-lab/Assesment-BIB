@@ -11,34 +11,35 @@ import { RoleEntity } from '../domain/RoleEntity';
 import { fetchActivityLog } from '../lib/supabaseService';
 import matrixData from '../data/matrixData.json';
 import { SkeletonLoader } from './SkeletonLoader';
+import { lazyWithRetry } from '../lib/lazyWithRetry';
 
-// ─── Granular Lazy-Loaded Admin Panels (Vite Code Splitting) ───
-const AdminStaffPanel = React.lazy(() => import('./admin/AdminStaffPanel').then(m => ({ default: m.AdminStaffPanel })));
-const AdminSupervisorApprovalPanel = React.lazy(() => import('./admin/AdminSupervisorApprovalPanel').then(m => ({ default: m.AdminSupervisorApprovalPanel })));
-const AdminMasterDataPanel = React.lazy(() => import('./admin/AdminMasterDataPanel').then(m => ({ default: m.AdminMasterDataPanel })));
-const AdminCompetencyMatrixPanel = React.lazy(() => import('./admin/AdminCompetencyMatrixPanel').then(m => ({ default: m.AdminCompetencyMatrixPanel })));
-const AdminRewardCatalogPanel = React.lazy(() => import('./admin/AdminRewardCatalogPanel').then(m => ({ default: m.AdminRewardCatalogPanel })));
-const AdminIncidentPanel = React.lazy(() => import('./admin/AdminIncidentPanel').then(m => ({ default: m.AdminIncidentPanel })));
-const AdminAnnouncementPanel = React.lazy(() => import('./admin/AdminAnnouncementPanel').then(m => ({ default: m.AdminAnnouncementPanel })));
-const AdminAiQuizPanel = React.lazy(() => import('./admin/AdminAiQuizPanel').then(m => ({ default: m.AdminAiQuizPanel })));
-const AdminManagementPanel = React.lazy(() => import('./admin/AdminManagementPanel').then(m => ({ default: m.AdminManagementPanel })));
-const AdminIsoCompliancePanel = React.lazy(() => import('./admin/AdminIsoCompliancePanel').then(m => ({ default: m.AdminIsoCompliancePanel })));
+// ─── Granular Lazy-Loaded Admin Panels (Chunk-Safe Auto-Retry) ───
+const AdminStaffPanel = lazyWithRetry(() => import('./admin/AdminStaffPanel').then(m => ({ default: m.AdminStaffPanel })));
+const AdminSupervisorApprovalPanel = lazyWithRetry(() => import('./admin/AdminSupervisorApprovalPanel').then(m => ({ default: m.AdminSupervisorApprovalPanel })));
+const AdminMasterDataPanel = lazyWithRetry(() => import('./admin/AdminMasterDataPanel').then(m => ({ default: m.AdminMasterDataPanel })));
+const AdminCompetencyMatrixPanel = lazyWithRetry(() => import('./admin/AdminCompetencyMatrixPanel').then(m => ({ default: m.AdminCompetencyMatrixPanel })));
+const AdminRewardCatalogPanel = lazyWithRetry(() => import('./admin/AdminRewardCatalogPanel').then(m => ({ default: m.AdminRewardCatalogPanel })));
+const AdminIncidentPanel = lazyWithRetry(() => import('./admin/AdminIncidentPanel').then(m => ({ default: m.AdminIncidentPanel })));
+const AdminAnnouncementPanel = lazyWithRetry(() => import('./admin/AdminAnnouncementPanel').then(m => ({ default: m.AdminAnnouncementPanel })));
+const AdminAiQuizPanel = lazyWithRetry(() => import('./admin/AdminAiQuizPanel').then(m => ({ default: m.AdminAiQuizPanel })));
+const AdminManagementPanel = lazyWithRetry(() => import('./admin/AdminManagementPanel').then(m => ({ default: m.AdminManagementPanel })));
+const AdminIsoCompliancePanel = lazyWithRetry(() => import('./admin/AdminIsoCompliancePanel').then(m => ({ default: m.AdminIsoCompliancePanel })));
 
 // Existing Module Panels
-const AdminAnalytics = React.lazy(() => import('./AdminAnalytics').then(m => ({ default: m.AdminAnalytics })));
-const ActivityLogPanel = React.lazy(() => import('./ActivityLogPanel').then(m => ({ default: m.ActivityLogPanel })));
-const BadgeManagementPanel = React.lazy(() => import('./BadgeManagementPanel').then(m => ({ default: m.BadgeManagementPanel })));
-const QuizManagementPanel = React.lazy(() => import('./QuizManagementPanel').then(m => ({ default: m.QuizManagementPanel })));
-const SopManagementPanel = React.lazy(() => import('./SopManagementPanel').then(m => ({ default: m.SopManagementPanel })));
-const KaizenKanbanBoard = React.lazy(() => import('./KaizenKanbanBoard').then(m => ({ default: m.KaizenKanbanBoard })));
-const AdminNotificationPanel = React.lazy(() => import('./AdminNotificationPanel').then(m => ({ default: m.AdminNotificationPanel })));
-const MheLicensePanel = React.lazy(() => import('./MheLicensePanel').then(m => ({ default: m.MheLicensePanel })));
-const PpeManagementPanel = React.lazy(() => import('./PpeManagementPanel').then(m => ({ default: m.PpeManagementPanel })));
-const ExecutiveReportPanel = React.lazy(() => import('./ExecutiveReportPanel').then(m => ({ default: m.ExecutiveReportPanel })));
-const DisciplinaryPanel = React.lazy(() => import('./DisciplinaryPanel').then(m => ({ default: m.DisciplinaryPanel })));
-const Audit5sPanel = React.lazy(() => import('./Audit5sPanel').then(m => ({ default: m.Audit5sPanel })));
-const SystemConfigPanel = React.lazy(() => import('./SystemConfigPanel').then(m => ({ default: m.SystemConfigPanel })));
-const DataMaintenancePanel = React.lazy(() => import('./DataMaintenancePanel').then(m => ({ default: m.DataMaintenancePanel })));
+const AdminAnalytics = lazyWithRetry(() => import('./AdminAnalytics').then(m => ({ default: m.AdminAnalytics })));
+const ActivityLogPanel = lazyWithRetry(() => import('./ActivityLogPanel').then(m => ({ default: m.ActivityLogPanel })));
+const BadgeManagementPanel = lazyWithRetry(() => import('./BadgeManagementPanel').then(m => ({ default: m.BadgeManagementPanel })));
+const QuizManagementPanel = lazyWithRetry(() => import('./QuizManagementPanel').then(m => ({ default: m.QuizManagementPanel })));
+const SopManagementPanel = lazyWithRetry(() => import('./SopManagementPanel').then(m => ({ default: m.SopManagementPanel })));
+const KaizenKanbanBoard = lazyWithRetry(() => import('./KaizenKanbanBoard').then(m => ({ default: m.KaizenKanbanBoard })));
+const AdminNotificationPanel = lazyWithRetry(() => import('./AdminNotificationPanel').then(m => ({ default: m.AdminNotificationPanel })));
+const MheLicensePanel = lazyWithRetry(() => import('./MheLicensePanel').then(m => ({ default: m.MheLicensePanel })));
+const PpeManagementPanel = lazyWithRetry(() => import('./PpeManagementPanel').then(m => ({ default: m.PpeManagementPanel })));
+const ExecutiveReportPanel = lazyWithRetry(() => import('./ExecutiveReportPanel').then(m => ({ default: m.ExecutiveReportPanel })));
+const DisciplinaryPanel = lazyWithRetry(() => import('./DisciplinaryPanel').then(m => ({ default: m.DisciplinaryPanel })));
+const Audit5sPanel = lazyWithRetry(() => import('./Audit5sPanel').then(m => ({ default: m.Audit5sPanel })));
+const SystemConfigPanel = lazyWithRetry(() => import('./SystemConfigPanel').then(m => ({ default: m.SystemConfigPanel })));
+const DataMaintenancePanel = lazyWithRetry(() => import('./DataMaintenancePanel').then(m => ({ default: m.DataMaintenancePanel })));
 
 // Backward compatibility alias for lazy reward panel
 const AdminRewardManagerSection = AdminRewardCatalogPanel;

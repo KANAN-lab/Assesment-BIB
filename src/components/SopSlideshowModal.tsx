@@ -162,7 +162,7 @@ const SopInteractiveImageCanvas: React.FC<SopInteractiveImageCanvasProps> = ({
           loadStatus === 'loaded' ? 'opacity-100' : 'opacity-0 absolute pointer-events-none'
         }`}
       >
-        <img
+        <img loading="lazy" decoding="async"
           src={activeSrc}
           alt={alt}
           className={`${maxHeightClass} w-auto max-w-full block pointer-events-none object-contain`}

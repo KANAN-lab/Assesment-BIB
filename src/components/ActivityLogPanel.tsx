@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { Activity, LogIn, LogOut, Key, Shield, BookOpen, CheckCircle2, ShieldAlert, User, RefreshCw, Award, ArrowRightLeft, BookMarked, ShieldCheck, UserCheck, RotateCcw, XCircle, Hourglass, AlertOctagon, AlertTriangle, Radio, UserMinus } from 'lucide-react';
 import type { ActivityLog, ActivityAction } from '../types/assessment';
+import { PaginationBar } from './ui/PaginationBar';
 
 interface ActivityLogPanelProps {
   logs: ActivityLog[];
@@ -58,6 +59,8 @@ function formatTimeAgo(iso: string): string {
 
 export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({ logs, onRefresh, loading, workers }) => {
   const [filterAction, setFilterAction] = useState<ActivityAction | 'all'>('all');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
 
   const workerMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -107,7 +110,7 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({ logs, onRefr
       {/* Filter Pills */}
       <div className="flex flex-wrap gap-1.5">
         <button
-          onClick={() => setFilterAction('all')}
+          onClick={() => { setFilterAction('all'); setPage(1); }}
           className={`text-[10px] font-bold px-2 py-1 rounded-full border transition ${
             filterAction === 'all'
               ? 'bg-zinc-700 border-zinc-600 text-white'
@@ -122,7 +125,7 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({ logs, onRefr
           return (
             <button
               key={action}
-              onClick={() => setFilterAction(action)}
+              onClick={() => { setFilterAction(action); setPage(1); }}
               className={`text-[10px] font-bold px-2 py-1 rounded-full border transition flex items-center gap-1 ${
                 filterAction === action
                   ? `${cfg.color} border-current/30`
@@ -143,36 +146,50 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({ logs, onRefr
           <p className="text-xs text-zinc-600">Belum ada aktivitas tercatat.</p>
         </div>
       ) : (
-        <div className="space-y-1 max-h-[420px] overflow-y-auto custom-scrollbar pr-1">
-          {filtered.map((log) => {
-            const cfg = ACTION_CONFIG[log.action] ?? ACTION_CONFIG.login;
-            const displayName =
-              (log.workerName && log.workerName !== 'Unknown' ? log.workerName : undefined) ||
-              (log.workerId ? workerMap.get(log.workerId) : undefined) ||
-              'Sistem Operasional';
+        <div className="rounded-xl border border-zinc-800/80 overflow-hidden bg-zinc-950/30">
+          <div className="space-y-1 p-2">
+            {(() => {
+              const safePage = Math.min(page, Math.max(1, Math.ceil(filtered.length / pageSize)));
+              return filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+            })().map((log) => {
+              const cfg = ACTION_CONFIG[log.action] ?? ACTION_CONFIG.login;
+              const displayName =
+                (log.workerName && log.workerName !== 'Unknown' ? log.workerName : undefined) ||
+                (log.workerId ? workerMap.get(log.workerId) : undefined) ||
+                'Sistem Operasional';
 
-            return (
-              <div
-                key={log.id}
-                className="flex items-start gap-3 p-2.5 rounded-xl bg-zinc-900/50 hover:bg-zinc-900 transition"
-              >
-                <span className={`p-1.5 rounded-lg shrink-0 ${cfg.color}`}>{cfg.icon}</span>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-white truncate">
-                      {displayName}
-                    </span>
-                    <span className="text-[10px] text-zinc-600 whitespace-nowrap shrink-0">
-                      {formatTimeAgo(log.createdAt)}
-                    </span>
-                  </div>
-                  <div className="text-[10px] text-zinc-500 mt-0.5">
-                    {cfg.label}{log.detail ? ` — ${log.detail}` : ''}
+              return (
+                <div
+                  key={log.id}
+                  className="flex items-start gap-3 p-2.5 rounded-xl bg-zinc-900/50 hover:bg-zinc-900 transition"
+                >
+                  <span className={`p-1.5 rounded-lg shrink-0 ${cfg.color}`}>{cfg.icon}</span>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-white truncate">
+                        {displayName}
+                      </span>
+                      <span className="text-[10px] text-zinc-600 whitespace-nowrap shrink-0">
+                        {formatTimeAgo(log.createdAt)}
+                      </span>
+                    </div>
+                    <div className="text-[10px] text-zinc-500 mt-0.5">
+                      {cfg.label}{log.detail ? ` — ${log.detail}` : ''}
+                    </div>
                   </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
+          <PaginationBar
+            currentPage={page}
+            totalItems={filtered.length}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            pageSizeOptions={[15, 30, 50]}
+            itemLabel="aktivitas"
+          />
         </div>
       )}
     </div>

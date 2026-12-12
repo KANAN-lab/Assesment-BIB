@@ -356,7 +356,7 @@ export const WorkerSioUploadModal: React.FC<WorkerSioUploadModalProps> = ({
                   </div>
                 ) : (
                   <>
-                    <img
+                    <img loading="lazy" decoding="async"
                       src={imagePreview}
                       alt="Pratinjau SIO"
                       className="w-full h-full object-contain p-2"
@@ -537,7 +537,7 @@ export const WorkerSioUploadModal: React.FC<WorkerSioUploadModalProps> = ({
             >
               <X className="w-6 h-6" />
             </button>
-            <img
+            <img loading="lazy" decoding="async"
               src={imagePreview}
               alt="SIO Zoom"
               className="max-w-full max-h-[90vh] object-contain rounded-xl shadow-2xl"

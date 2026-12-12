@@ -7,32 +7,33 @@ import {
   FileCheck,
   Search,
   FileText,
-  CheckCircle
+  CheckCircle,
+  Loader2
 } from 'lucide-react';
 import { WorkerProfile, IncidentReport } from '../types/assessment';
 import { RoleEntity } from '../domain/RoleEntity';
 import { fetchIncidentReports, updateIncidentCapaAndStatus } from '../lib/supabaseService';
 import { LicenseService } from '../lib/licenseService';
 import { PpeService } from '../lib/ppeService';
-import { ExecutivePDFReportGenerator } from '../lib/pdfReportService';
+import { lazyWithRetry } from '../lib/lazyWithRetry';
 
-// Lazy-loaded specialized panels
-const SupervisorIncidentKanban = React.lazy(() =>
+// Lazy-loaded specialized panels (chunk-safe retry)
+const SupervisorIncidentKanban = lazyWithRetry(() =>
   import('./SupervisorIncidentKanban').then((m) => ({ default: m.SupervisorIncidentKanban }))
 );
-const SupervisorIncidentValidationModal = React.lazy(() =>
+const SupervisorIncidentValidationModal = lazyWithRetry(() =>
   import('./SupervisorIncidentValidationModal').then((m) => ({ default: m.SupervisorIncidentValidationModal }))
 );
-const SafetyPatrolKanban = React.lazy(() =>
+const SafetyPatrolKanban = lazyWithRetry(() =>
   import('./SafetyPatrolKanban').then((m) => ({ default: m.SafetyPatrolKanban }))
 );
-const MheLicensePanel = React.lazy(() =>
+const MheLicensePanel = lazyWithRetry(() =>
   import('./MheLicensePanel').then((m) => ({ default: m.MheLicensePanel }))
 );
-const PpeManagementPanel = React.lazy(() =>
+const PpeManagementPanel = lazyWithRetry(() =>
   import('./PpeManagementPanel').then((m) => ({ default: m.PpeManagementPanel }))
 );
-const ExecutiveReportPanel = React.lazy(() =>
+const ExecutiveReportPanel = lazyWithRetry(() =>
   import('./ExecutiveReportPanel').then((m) => ({ default: m.ExecutiveReportPanel }))
 );
 
@@ -101,10 +102,11 @@ export const HseConsole: React.FC<HseConsoleProps> = ({
   const [isGeneratingDossier, setIsGeneratingDossier] = useState(false);
   const [dossierSuccess, setDossierSuccess] = useState(false);
 
-  const handleQuickPrintDossier = () => {
+  const handleQuickPrintDossier = async () => {
     setIsGeneratingDossier(true);
     try {
       const ppeDist = PpeService.getAllDistributions();
+      const { ExecutivePDFReportGenerator } = await import('../lib/pdfReportService');
       ExecutivePDFReportGenerator.generateMonthlyHseDossierPDF(
         operationalWorkers,
         incidents,
@@ -329,7 +331,7 @@ export const HseConsole: React.FC<HseConsoleProps> = ({
 
       {/* Validation Modal */}
       {validatingIncident && (
-        <React.Suspense fallback={null}>
+        <React.Suspense fallback={<div className="fixed inset-0 z-[9998] bg-black/60 flex items-center justify-center"><Loader2 className="w-6 h-6 text-emerald-400 animate-spin" /></div>}>
           <SupervisorIncidentValidationModal
             incident={validatingIncident}
             workers={operationalWorkers}

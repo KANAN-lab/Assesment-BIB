@@ -47,7 +47,8 @@ import {
 } from '../types/sop';
 import { fetchAllSopModules } from '../lib/sopService';
 import { supabase } from '../lib/supabaseClient';
-import { SopSlideshowModal } from './SopSlideshowModal';
+import { lazyWithRetry } from '../lib/lazyWithRetry';
+const SopSlideshowModal = lazyWithRetry(() => import('./SopSlideshowModal').then(m => ({ default: m.SopSlideshowModal })));
 import { uploadFileToGoogleDrive, formatGoogleDriveImageUrl, compressImageIfAppropriate } from '../lib/googleDriveService';
 import { safeLocalStorageSetItem, safeLocalStorageGetItem, sanitizeDataForStorage } from '../lib/storageSanitizer';
 import { SwalService } from '../domain/SwalService';
@@ -2061,7 +2062,7 @@ export const SopManagementPanel: React.FC<SopManagementPanelProps> = ({
                               }}
                               className="relative inline-block max-w-full rounded-lg overflow-hidden shadow-2xl border-2 border-indigo-500/60 cursor-crosshair select-none bg-black transition-all"
                             >
-                              <img
+                              <img loading="lazy" decoding="async"
                                 src={formatGoogleDriveImageUrl(currentActiveSlide.imageUrl) || 'https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?auto=format&fit=crop&w=1200&q=80'}
                                 alt="Simulator screen"
                                 className="max-h-[480px] w-auto max-w-full block pointer-events-none object-contain"
@@ -2327,7 +2328,7 @@ export const SopManagementPanel: React.FC<SopManagementPanelProps> = ({
                               }}
                               className="relative inline-block max-w-full rounded-lg overflow-hidden shadow-2xl border-2 border-amber-500/60 cursor-crosshair select-none bg-black transition-all"
                             >
-                              <img
+                              <img loading="lazy" decoding="async"
                                 src={formatGoogleDriveImageUrl(currentActiveSlide.imageUrl) || 'https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?auto=format&fit=crop&w=1200&q=80'}
                                 alt="Spot preview"
                                 className="max-h-[480px] w-auto max-w-full block pointer-events-none object-contain"
@@ -2638,13 +2639,21 @@ export const SopManagementPanel: React.FC<SopManagementPanelProps> = ({
 
       {/* ─── 5. SLIDESHOW PREVIEW MODAL ─── */}
       {previewingModule && (
-        <SopSlideshowModal
-          module={previewingModule}
-          isAlreadyCompleted={true}
-          workerId="admin-preview"
-          onClose={() => setPreviewingModule(null)}
-          onComplete={() => setPreviewingModule(null)}
-        />
+        <React.Suspense
+          fallback={
+            <div className="fixed inset-0 z-[9999] bg-black/70 flex items-center justify-center">
+              <div className="w-7 h-7 rounded-full border-2 border-emerald-400 border-t-transparent animate-spin" />
+            </div>
+          }
+        >
+          <SopSlideshowModal
+            module={previewingModule}
+            isAlreadyCompleted={true}
+            workerId="admin-preview"
+            onClose={() => setPreviewingModule(null)}
+            onComplete={() => setPreviewingModule(null)}
+          />
+        </React.Suspense>
       )}
     </div>
   );

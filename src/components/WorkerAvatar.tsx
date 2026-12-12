@@ -49,6 +49,8 @@ export const WorkerAvatar: React.FC<WorkerAvatarProps> = ({
       src={cleanSrc}
       alt={alt || name}
       title={title || name}
+      loading="lazy"
+      decoding="async"
       onClick={onClick}
       onError={() => setHasError(true)}
       className={`object-cover shrink-0 ${className}`}

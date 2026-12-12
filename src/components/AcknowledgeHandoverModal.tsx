@@ -79,7 +79,7 @@ export function AcknowledgeHandoverModal({ handovers, currentWorkerId, onAllAckn
           )}
 
           <div className="flex items-center gap-3 pb-4 border-b border-zinc-800">
-            <img 
+            <img loading="lazy" decoding="async" 
               src={currentLog.author_avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${currentLog.author_id}`}
               alt="Author"
               className="w-10 h-10 rounded-full bg-zinc-800"

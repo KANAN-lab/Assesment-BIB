@@ -40,6 +40,7 @@ import { PpeService } from '../lib/ppeService';
 import { WorkerProfile } from '../types/assessment';
 import { SystemConfigService } from '../domain/SystemConfigService';
 import { SwalService } from '../domain/SwalService';
+import { PaginationBar } from './ui/PaginationBar';
 
 interface PpeManagementPanelProps {
   workers: WorkerProfile[];
@@ -80,6 +81,16 @@ export const PpeManagementPanel: React.FC<PpeManagementPanelProps> = ({
   const [selectedDivision, setSelectedDivision] = useState('all');
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [selectedStatus, setSelectedStatus] = useState('all');
+  const [distPage, setDistPage] = useState(1);
+  const [catalogPage, setCatalogPage] = useState(1);
+  const [damagePage, setDamagePage] = useState(1);
+  const [tablePageSize, setTablePageSize] = useState(10);
+
+  useEffect(() => {
+    setDistPage(1);
+    setCatalogPage(1);
+    setDamagePage(1);
+  }, [searchQuery, selectedDivision, selectedCategory, selectedStatus]);
 
   // Modals
   const [isDistributeModalOpen, setIsDistributeModalOpen] = useState(false);
@@ -674,7 +685,10 @@ export const PpeManagementPanel: React.FC<PpeManagementPanelProps> = ({
                     </td>
                   </tr>
                 ) : (
-                  filteredDistributions.map((item) => {
+                  (() => {
+                    const safePage = Math.min(distPage, Math.max(1, Math.ceil(filteredDistributions.length / tablePageSize)));
+                    return filteredDistributions.slice((safePage - 1) * tablePageSize, safePage * tablePageSize);
+                  })().map((item) => {
                     const catInfo = CATEGORY_LABELS[item.category] || { label: item.category, icon: '🛡️' };
                     return (
                       <tr key={item.id} className="hover:bg-zinc-800/40 transition">
@@ -774,6 +788,14 @@ export const PpeManagementPanel: React.FC<PpeManagementPanelProps> = ({
               </tbody>
             </table>
           </div>
+          <PaginationBar
+            currentPage={distPage}
+            totalItems={filteredDistributions.length}
+            pageSize={tablePageSize}
+            onPageChange={setDistPage}
+            onPageSizeChange={setTablePageSize}
+            itemLabel="distribusi APD"
+          />
         </div>
       )}
 
@@ -808,7 +830,10 @@ export const PpeManagementPanel: React.FC<PpeManagementPanelProps> = ({
                     </td>
                   </tr>
                 ) : (
-                  filteredMasterItems.map((item) => {
+                  (() => {
+                    const safePage = Math.min(catalogPage, Math.max(1, Math.ceil(filteredMasterItems.length / tablePageSize)));
+                    return filteredMasterItems.slice((safePage - 1) * tablePageSize, safePage * tablePageSize);
+                  })().map((item) => {
                     const catInfo = CATEGORY_LABELS[item.category] || { label: item.category, icon: '🛡️' };
                     const isLowStock = item.stockAvailable <= item.minimumStockThreshold;
                     return (
@@ -883,6 +908,14 @@ export const PpeManagementPanel: React.FC<PpeManagementPanelProps> = ({
               </tbody>
             </table>
           </div>
+          <PaginationBar
+            currentPage={catalogPage}
+            totalItems={filteredMasterItems.length}
+            pageSize={tablePageSize}
+            onPageChange={setCatalogPage}
+            onPageSizeChange={setTablePageSize}
+            itemLabel="master APD"
+          />
         </div>
       )}
 
@@ -916,7 +949,10 @@ export const PpeManagementPanel: React.FC<PpeManagementPanelProps> = ({
                     </td>
                   </tr>
                 ) : (
-                  filteredDamageReports.map((report) => (
+                  (() => {
+                    const safePage = Math.min(damagePage, Math.max(1, Math.ceil(filteredDamageReports.length / tablePageSize)));
+                    return filteredDamageReports.slice((safePage - 1) * tablePageSize, safePage * tablePageSize);
+                  })().map((report) => (
                     <tr key={report.id} className="hover:bg-zinc-800/40 transition">
                       <td className="p-3.5">
                         <div className="font-mono font-bold text-amber-400 text-[11px]">{report.id}</div>
@@ -973,6 +1009,14 @@ export const PpeManagementPanel: React.FC<PpeManagementPanelProps> = ({
               </tbody>
             </table>
           </div>
+          <PaginationBar
+            currentPage={damagePage}
+            totalItems={filteredDamageReports.length}
+            pageSize={tablePageSize}
+            onPageChange={setDamagePage}
+            onPageSizeChange={setTablePageSize}
+            itemLabel="tiket kerusakan"
+          />
         </div>
       )}
 

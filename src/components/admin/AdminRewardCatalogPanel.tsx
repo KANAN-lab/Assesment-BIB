@@ -1568,7 +1568,7 @@ export const AdminRewardCatalogPanel: React.FC<AdminRewardCatalogPanelProps> = (
               </button>
             </div>
             <div className="p-4 bg-zinc-950 flex flex-col items-center justify-center space-y-2.5">
-              <img
+              <img loading="lazy" decoding="async"
                 src={formatGoogleDriveImageUrl(viewingSignature.url)}
                 alt="Bukti Tanda Tangan Digital"
                 className="max-h-36 object-contain border border-zinc-800 rounded-xl p-2 bg-zinc-900/60"

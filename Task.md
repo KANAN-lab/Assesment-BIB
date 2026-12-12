@@ -1481,6 +1481,32 @@
   - [x] **AC4**: `CompetencyAuditModal` menyediakan tombol 1-klik *"Terapkan Saran Sistem"* saat ada sanksi aktif, sanitasi nilai draft `1..5`, dan indikator draft aman untuk perubahan rubrik integritas saja.
 - [x] **Affected Files**: `src/domain/WorkerEntity.ts`, `src/lib/supabaseService.ts`, `src/App.tsx`, `src/components/CompetencyAuditModal.tsx`, `src/components/CompetencyGapAnalysisModal.tsx`, `src/components/SupervisorConsole.tsx`, `src/components/HrConsole.tsx`, `src/components/ExecutiveReportPanel.tsx`, `src/components/AdminAnalytics.tsx`, `src/lib/pdfReportService.ts`.
 
+---
+
+## Phase 43: Transparansi Rumus Skor BIB, Universal Pagination (1–9), & Hardening Lazy Loader
+
+### Task 43.1: Validasi Wajib Pilih 4 Indikator Integritas & Transparansi Rumus Skor BIB di UI
+- [x] **Objective**: Memastikan pengawas menilai secara sadar 4 indikator Integritas (tidak auto-isi `5/5` saat `bib_integrity = 0`) dan setiap pegawai/pengawas memahami arti serta rumus live Skor BIB (`B 35% + I 30% + Bn 35%`).
+- [x] **Acceptance Criteria**:
+  - [x] **AC1**: `CompetencyAuditModal` memulai 4 indikator dalam keadaan kosong (`null`) saat `bib_integrity = 0`, membuka panel otomatis, dan memvalidasi kelengkapan 4 indikator sebelum simpan.
+  - [x] **AC2**: Modal baru [`BibScoreInfoModal.tsx`](src/components/BibScoreInfoModal.tsx) menampilkan penjelasan Skor BIB vs Poin Reward, perhitungan live 3 pilar, progress bar tiap pilar, dan skala predikat — dapat diakses dari kartu `Skor BIB` di Dashboard Pekerja (`App.tsx`) dan `SupervisorConsole`, serta ringkasan 3 pilar di `WorkerCompetencyModal` dan `OnboardingModal`.
+- [x] **Affected Files**: `src/components/CompetencyAuditModal.tsx`, `src/components/BibScoreInfoModal.tsx`, `src/App.tsx`, `src/components/SupervisorConsole.tsx`, `src/components/WorkerCompetencyModal.tsx`, `src/components/OnboardingModal.tsx`.
+
+### Task 43.2: Universal Pagination (Prioritas 1–9) dengan `CustomDataTable` & `PaginationBar`
+- [x] **Objective**: Menghapus seluruh render tabel/daftar panjang tanpa pagination agar performa DOM dan navigasi data live tetap ringan tanpa mengubah skema database.
+- [x] **Acceptance Criteria**:
+  - [x] **AC1**: `SupervisorConsole` tab *Riwayat Skor Audit* (200 entri) bermigrasi ke `CustomDataTable` (search, sort, 10/25/50/100 baris, CSV export).
+  - [x] **AC2**: Komponen reusable [`PaginationBar.tsx`](src/components/ui/PaginationBar.tsx) diterapkan pada seluruh tabel/daftar Prioritas 1 & 2 (`PpeManagementPanel` 3 tab, `ActivityLogPanel`, `Audit5sPanel` 2 tabel, `DisciplinaryPanel`, `TrainingMonitoringPanel`, `HrConsole`, `DataMaintenancePanel` backup & log, `QuizManagementPanel`, `AdminIncidentPanel`, `WorkerIncidentHistory`, `WorkerHistoryCenterModal` seluruh 8 tab), plus progressive *"Muat +10 lainnya"* di `SupervisorIncidentKanban`, `SafetyPatrolKanban`, `HandoverKanbanBoard`, dan `KudoWall`.
+- [x] **Affected Files**: `src/components/ui/PaginationBar.tsx`, `src/components/SupervisorConsole.tsx`, `src/components/PpeManagementPanel.tsx`, `src/components/ActivityLogPanel.tsx`, `src/components/Audit5sPanel.tsx`, `src/components/DisciplinaryPanel.tsx`, `src/components/TrainingMonitoringPanel.tsx`, `src/components/HrConsole.tsx`, `src/components/DataMaintenancePanel.tsx`, `src/components/QuizManagementPanel.tsx`, `src/components/admin/AdminIncidentPanel.tsx`, `src/components/WorkerIncidentHistory.tsx`, `src/components/WorkerHistoryCenterModal.tsx`, `src/components/SupervisorIncidentKanban.tsx`, `src/components/SafetyPatrolKanban.tsx`, `src/components/HandoverKanbanBoard.tsx`, `src/components/KudoWall.tsx`.
+
+### Task 43.3: Hardening Lazy Loader (`lazyWithRetry`), Code-Splitting Bundle & Lazy Image Loading
+- [x] **Objective**: Menghilangkan risiko crash *failed to fetch dynamically imported module* pasca-deploy di seluruh konsol dan memangkas bundle awal aplikasi.
+- [x] **Acceptance Criteria**:
+  - [x] **AC1**: Seluruh 52 pemanggilan `React.lazy()` di `AdminConsole`, `SupervisorConsole`, `HrConsole`, `HseConsole`, dan `GaConsole` bermigrasi ke `lazyWithRetry()`.
+  - [x] **AC2**: Dead import `jsPDF`/`autoTable` di `SupervisorConsole` dihapus, `ExecutivePDFReportGenerator` di-dynamic import saat tombol ekspor diklik (`SupervisorConsole`, `HseConsole`, `AdminIncidentPanel`), `SopSlideshowModal` di-lazy load (`SopLibraryModal`, `SopManagementPanel`), serta komponen berat worker (`BibRadarChart`, `ScoreHistoryChart`, `RewardMarketplace`, `HandoverKanbanBoard`, `KudoWall`, `WorkerIncidentHistory`) di-lazy load di `App.tsx`.
+  - [x] **AC3**: Seluruh `<Suspense fallback={null}>` modal diganti spinner loader non-blocking dan seluruh foto bukti/avatar (`WorkerAvatar` + 19 panel bukti) memakai `loading="lazy" decoding="async"`.
+- [x] **Affected Files**: `src/App.tsx`, `src/components/AdminConsole.tsx`, `src/components/SupervisorConsole.tsx`, `src/components/HrConsole.tsx`, `src/components/HseConsole.tsx`, `src/components/GaConsole.tsx`, `src/components/SopLibraryModal.tsx`, `src/components/SopManagementPanel.tsx`, `src/components/WorkerAvatar.tsx`, serta panel bukti gambar terkait.
+
 
 
 

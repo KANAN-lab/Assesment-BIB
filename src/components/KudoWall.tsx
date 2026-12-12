@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { KudoEntity, KudoReactionType, CULTURAL_TAGS, CulturalValueTag } from '../types/kudos';
 import { KudoService } from '../lib/kudoService';
 import { supabase } from '../lib/supabaseClient';
@@ -16,6 +16,9 @@ export function KudoWall({ currentWorkerId, currentUserRole }: KudoWallProps) {
   const [loading, setLoading] = useState(true);
   const [reactionLoading, setReactionLoading] = useState<string | null>(null);
   const [selectedTagFilter, setSelectedTagFilter] = useState<string>('all');
+  const [kudoLimit, setKudoLimit] = useState<number>(12);
+  const kudoLimitRef = useRef<number>(12);
+  const [loadingMore, setLoadingMore] = useState<boolean>(false);
 
   const displayedKudos = useMemo(() => {
     if (selectedTagFilter === 'all') return kudos;
@@ -24,14 +27,16 @@ export function KudoWall({ currentWorkerId, currentUserRole }: KudoWallProps) {
 
   const isSupervisorOrAdmin = currentUserRole === 'supervisor' || currentUserRole === 'admin' || currentUserRole === 'SYSTEM_ADMIN';
 
-  const fetchKudos = useCallback(async () => {
+  const fetchKudos = useCallback(async (limitOverride?: number) => {
+    const targetLimit = limitOverride ?? kudoLimitRef.current;
     try {
-      const data = await KudoService.getRecentKudos(12, currentWorkerId);
+      const data = await KudoService.getRecentKudos(targetLimit, currentWorkerId);
       setKudos(data);
     } catch {
       // ignore
     } finally {
       setLoading(false);
+      setLoadingMore(false);
     }
   }, [currentWorkerId]);
 
@@ -294,6 +299,8 @@ export function KudoWall({ currentWorkerId, currentUserRole }: KudoWallProps) {
                   <img 
                     src={kudo.sender_avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${kudo.sender_id}`}
                     alt="Sender"
+                    loading="lazy"
+                    decoding="async"
                     className="w-5 h-5 rounded-full bg-zinc-800 shrink-0"
                   />
                   <span className="text-zinc-400 truncate">
@@ -308,6 +315,8 @@ export function KudoWall({ currentWorkerId, currentUserRole }: KudoWallProps) {
                   <img 
                     src={kudo.receiver_avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${kudo.receiver_id}`}
                     alt="Receiver"
+                    loading="lazy"
+                    decoding="async"
                     className="w-5 h-5 rounded-full bg-zinc-800 shrink-0 border border-emerald-500/30"
                   />
                 </div>
@@ -369,6 +378,28 @@ export function KudoWall({ currentWorkerId, currentUserRole }: KudoWallProps) {
             </div>
           );
         })}
+
+        {kudos.length >= kudoLimit && (
+          <button
+            type="button"
+            disabled={loadingMore}
+            onClick={() => {
+              const nextLimit = kudoLimit + 12;
+              kudoLimitRef.current = nextLimit;
+              setKudoLimit(nextLimit);
+              setLoadingMore(true);
+              fetchKudos(nextLimit);
+            }}
+            className="snap-start shrink-0 w-[140px] bg-zinc-900/70 hover:bg-zinc-900 border border-dashed border-zinc-700 hover:border-emerald-500/50 rounded-2xl p-4 flex flex-col items-center justify-center gap-2 text-xs font-bold text-zinc-400 hover:text-emerald-300 transition"
+          >
+            {loadingMore ? (
+              <Loader2 className="w-5 h-5 animate-spin text-emerald-400" />
+            ) : (
+              <Sparkles className="w-5 h-5 text-emerald-400" />
+            )}
+            <span>{loadingMore ? 'Memuat…' : 'Muat Lebih Banyak'}</span>
+          </button>
+        )}
       </div>
     </div>
   );

@@ -1,12 +1,12 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Navbar } from './components/Navbar';
-import { BibRadarChart } from './components/BibRadarChart';
 import { lazyWithRetry } from './lib/lazyWithRetry';
+const BibRadarChart = lazyWithRetry(() => import('./components/BibRadarChart').then(m => ({ default: m.BibRadarChart })));
 const DailyQuestModal = lazyWithRetry(() => import('./components/DailyQuestModal').then(m => ({ default: m.DailyQuestModal })));
 const ChecklistDetailModal = lazyWithRetry(() => import('./components/ChecklistDetailModal').then(m => ({ default: m.ChecklistDetailModal })));
-import { RewardMarketplace } from './components/RewardMarketplace';
+const RewardMarketplace = lazyWithRetry(() => import('./components/RewardMarketplace').then(m => ({ default: m.RewardMarketplace })));
 import { LeaderboardSection } from './components/LeaderboardSection';
-import { HandoverKanbanBoard } from './components/HandoverKanbanBoard';
+const HandoverKanbanBoard = lazyWithRetry(() => import('./components/HandoverKanbanBoard').then(m => ({ default: m.HandoverKanbanBoard })));
 const SupervisorConsole = lazyWithRetry(() => import('./components/SupervisorConsole').then(m => ({ default: m.SupervisorConsole })));
 const HseConsole = lazyWithRetry(() => import('./components/HseConsole').then(m => ({ default: m.HseConsole })));
 const GaConsole = lazyWithRetry(() => import('./components/GaConsole').then(m => ({ default: m.GaConsole })));
@@ -15,7 +15,7 @@ import { LoginModal } from './components/LoginModal';
 const CompetencyAuditModal = lazyWithRetry(() => import('./components/CompetencyAuditModal').then(m => ({ default: m.CompetencyAuditModal })));
 const AdminConsole = lazyWithRetry(() => import('./components/AdminConsole').then(m => ({ default: m.AdminConsole })));
 const ProfilePictureModal = lazyWithRetry(() => import('./components/ProfilePictureModal').then(m => ({ default: m.ProfilePictureModal })));
-import { ScoreHistoryChart } from './components/ScoreHistoryChart';
+const ScoreHistoryChart = lazyWithRetry(() => import('./components/ScoreHistoryChart').then(m => ({ default: m.ScoreHistoryChart })));
 import { TierUpToast } from './components/TierUpToast';
 import { FirstTimePasswordModal } from './components/FirstTimePasswordModal';
 import { LazySkeletonBoundary } from './components/LazySkeletonBoundary';
@@ -27,8 +27,9 @@ const SopLibraryModal = lazyWithRetry(() => import('./components/SopLibraryModal
 const OnboardingModal = lazyWithRetry(() => import('./components/OnboardingModal').then(m => ({ default: m.OnboardingModal })));
 import { PerformanceSummaryCard } from './components/PerformanceSummaryCard';
 const WorkerCompetencyModal = lazyWithRetry(() => import('./components/WorkerCompetencyModal').then(m => ({ default: m.WorkerCompetencyModal })));
-import { WorkerIncidentHistory } from './components/WorkerIncidentHistory';
-import { KudoWall } from './components/KudoWall';
+const BibScoreInfoModal = lazyWithRetry(() => import('./components/BibScoreInfoModal').then(m => ({ default: m.BibScoreInfoModal })));
+const WorkerIncidentHistory = lazyWithRetry(() => import('./components/WorkerIncidentHistory').then(m => ({ default: m.WorkerIncidentHistory })));
+const KudoWall = lazyWithRetry(() => import('./components/KudoWall').then(m => ({ default: m.KudoWall })));
 import { IsoComplianceBanner } from './components/IsoComplianceBanner';
 const KudoModal = lazyWithRetry(() => import('./components/KudoModal').then(m => ({ default: m.KudoModal })));
 const ShiftHandoverModal = lazyWithRetry(() => import('./components/ShiftHandoverModal').then(m => ({ default: m.ShiftHandoverModal })));
@@ -124,6 +125,7 @@ export const App: React.FC = () => {
   const [historyCenterInitialTab, setHistoryCenterInitialTab] = useState<'ledger' | 'kaizen' | 'incidents' | 'disciplinary' | 'handovers' | 'kudos' | 'rewards' | 'sop'>('ledger');
   const [showDigitalIdModal, setShowDigitalIdModal] = useState(false);
   const [showWorkerSioModal, setShowWorkerSioModal] = useState(false);
+  const [showBibInfoModal, setShowBibInfoModal] = useState(false);
   const [workerLicense, setWorkerLicense] = useState<MheLicenseEntity | undefined>(() =>
     currentWorker ? (LicenseService.getLicenseByWorkerId(currentWorker.id) || LicenseService.getLicenseByWorkerId(currentWorker.employeeId)) : undefined
   );
@@ -450,6 +452,7 @@ export const App: React.FC = () => {
         showProfilePicModal ||
         showDigitalIdModal ||
         showWorkerSioModal ||
+        showBibInfoModal ||
         showCompetencyModal ||
         showSopModal ||
         matrixAuditWorker
@@ -1394,17 +1397,25 @@ export const App: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="bg-zinc-900/90 border border-zinc-800 px-3.5 py-2 sm:py-2.5 rounded-xl text-center lg:text-left flex flex-col lg:flex-row items-center gap-2 lg:gap-3 min-w-[95px] sm:min-w-[115px]">
-                    <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-400 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setShowBibInfoModal(true)}
+                    className="bg-zinc-900/90 border border-zinc-800 hover:border-purple-500/50 hover:bg-zinc-850 cursor-pointer transition px-3.5 py-2 sm:py-2.5 rounded-xl text-center lg:text-left flex flex-col lg:flex-row items-center gap-2 lg:gap-3 min-w-[95px] sm:min-w-[115px] group"
+                    title="Klik untuk melihat arti Skor BIB & rumus perhitungannya"
+                  >
+                    <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-purple-500/10 border border-purple-500/20 group-hover:bg-purple-500/20 flex items-center justify-center text-purple-400 shrink-0 transition">
                       <Award className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     </div>
                     <div>
-                      <div className="text-[9px] text-zinc-500 font-bold uppercase tracking-wider">Skor BIB</div>
+                      <div className="text-[9px] text-zinc-500 font-bold uppercase tracking-wider group-hover:text-purple-300 transition flex items-center justify-center lg:justify-start gap-1">
+                        <span>Skor BIB</span>
+                        <span className="text-[8px] bg-purple-950/80 text-purple-300 px-1 rounded border border-purple-800/60 hidden sm:inline">Rumus</span>
+                      </div>
                       <div className="text-xs sm:text-sm font-black text-white leading-tight">
                         {currentWorker.bibScores.totalScore.toFixed(1)} <span className="text-[10px] font-normal text-zinc-500">/ 100</span>
                       </div>
                     </div>
-                  </div>
+                  </button>
                 </div>
               </div>
 
@@ -1522,14 +1533,16 @@ export const App: React.FC = () => {
 
             {/* Shift Handover Kanban Board */}
             <div className="mb-6">
-              <HandoverKanbanBoard
-                currentWorkerId={currentWorker.id}
-                currentWorkerName={currentWorker.name}
-                currentWorkerRole={currentWorker.role}
-                onHandoverAcknowledged={(handoverId) => {
-                  setUnacknowledgedHandovers((prev) => prev.filter((h) => h.id !== handoverId));
-                }}
-              />
+              <React.Suspense fallback={<div className="card h-44 animate-pulse bg-zinc-900/50 border-zinc-800/60" />}>
+                <HandoverKanbanBoard
+                  currentWorkerId={currentWorker.id}
+                  currentWorkerName={currentWorker.name}
+                  currentWorkerRole={currentWorker.role}
+                  onHandoverAcknowledged={(handoverId) => {
+                    setUnacknowledgedHandovers((prev) => prev.filter((h) => h.id !== handoverId));
+                  }}
+                />
+              </React.Suspense>
             </div>
 
             {/* Alert Penugasan Re-Training Mandatori Kompetensi K3 */}
@@ -1546,30 +1559,36 @@ export const App: React.FC = () => {
 
             {/* Grid: Radar BIB & Leaderboard */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-              <BibRadarChart worker={currentWorker} competencyScores={matrixInitialScores} />
+              <React.Suspense fallback={<div className="card h-80 animate-pulse bg-zinc-900/50 border-zinc-800/60" />}>
+                <BibRadarChart worker={currentWorker} competencyScores={matrixInitialScores} />
+              </React.Suspense>
               <LeaderboardSection entries={leaderboard} currentWorkerId={currentWorker.id} />
             </div>
 
             {/* Score History 30-Day Trend Chart */}
-            <ScoreHistoryChart history={scoreHistory} currentBibScore={currentWorker.bibScores.totalScore} />
+            <React.Suspense fallback={<div className="card h-56 animate-pulse bg-zinc-900/50 border-zinc-800/60" />}>
+              <ScoreHistoryChart history={scoreHistory} currentBibScore={currentWorker.bibScores.totalScore} />
+            </React.Suspense>
 
             {/* Reward Marketplace */}
-            <RewardMarketplace
-              userPoints={currentWorker.totalPoints}
-              userOperationalPoints={currentWorker.operationalPoints}
-              userPrestigePoints={currentWorker.prestigePoints}
-              userTier={currentWorker.tier}
-              catalog={rewardCatalog}
-              onRedeemReward={handleRedeemReward}
-              redemptionHistory={redemptionHistory}
-              isAdmin={RoleEntity.resolveSystemRole(currentWorker.role) === 'admin'}
-              onCreateReward={handleCreateReward}
-              onUpdateReward={handleUpdateReward}
-              onRestockReward={handleRestockReward}
-              onDeleteReward={handleDeleteReward}
-              onResetMonthlyQuota={handleResetMonthlyQuota}
-              onFulfillRedemption={handleFulfillRedemption}
-            />
+            <React.Suspense fallback={<div className="card h-72 animate-pulse bg-zinc-900/50 border-zinc-800/60" />}>
+              <RewardMarketplace
+                userPoints={currentWorker.totalPoints}
+                userOperationalPoints={currentWorker.operationalPoints}
+                userPrestigePoints={currentWorker.prestigePoints}
+                userTier={currentWorker.tier}
+                catalog={rewardCatalog}
+                onRedeemReward={handleRedeemReward}
+                redemptionHistory={redemptionHistory}
+                isAdmin={RoleEntity.resolveSystemRole(currentWorker.role) === 'admin'}
+                onCreateReward={handleCreateReward}
+                onUpdateReward={handleUpdateReward}
+                onRestockReward={handleRestockReward}
+                onDeleteReward={handleDeleteReward}
+                onResetMonthlyQuota={handleResetMonthlyQuota}
+                onFulfillRedemption={handleFulfillRedemption}
+              />
+            </React.Suspense>
 
             {/* Badge Showcase */}
             {allBadges.length > 0 && (
@@ -1577,10 +1596,12 @@ export const App: React.FC = () => {
             )}
 
             {/* Kudo Wall / Tembok Apresiasi */}
-            <KudoWall 
-              currentWorkerId={currentWorker?.id} 
-              currentUserRole={currentWorker?.role} 
-            />
+            <React.Suspense fallback={<div className="card h-44 animate-pulse bg-zinc-900/50 border-zinc-800/60" />}>
+              <KudoWall 
+                currentWorkerId={currentWorker?.id} 
+                currentUserRole={currentWorker?.role} 
+              />
+            </React.Suspense>
 
             {/* Standar & Kepatuhan ISO & Regulasi K3 (Paling Bawah) */}
             <IsoComplianceBanner />
@@ -1692,7 +1713,13 @@ export const App: React.FC = () => {
       </footer>
 
       {/* Modals & Notifications */}
-      <React.Suspense fallback={null}>
+      <React.Suspense
+        fallback={
+          <div className="fixed inset-0 z-[9998] bg-black/50 flex items-center justify-center pointer-events-none">
+            <div className="w-7 h-7 rounded-full border-2 border-emerald-400 border-t-transparent animate-spin" />
+          </div>
+        }
+      >
         {showDailyQuizModal && currentWorker && (
           <DailyQuestModal
             workerDivision={currentWorker.division}
@@ -1751,6 +1778,13 @@ export const App: React.FC = () => {
           />
         )}
 
+        {showBibInfoModal && currentWorker && (
+          <BibScoreInfoModal
+            worker={currentWorker}
+            onClose={() => setShowBibInfoModal(false)}
+          />
+        )}
+
         {showIncidentModal && currentWorker && (
           <IncidentReportModal
             workerId={currentWorker.id}
@@ -1763,7 +1797,7 @@ export const App: React.FC = () => {
           />
         )}
 
-        {currentWorker && (
+        {showHistoryCenterModal && currentWorker && (
           <WorkerHistoryCenterModal
             isOpen={showHistoryCenterModal}
             onClose={handleCloseHistoryCenterModal}
@@ -1807,7 +1841,7 @@ export const App: React.FC = () => {
           />
         )}
 
-        {currentWorker && (
+        {showKudoModal && currentWorker && (
           <KudoModal 
             isOpen={showKudoModal} 
             onClose={handleCloseKudoModal} 
@@ -1816,7 +1850,7 @@ export const App: React.FC = () => {
           />
         )}
 
-        {currentWorker && (
+        {showShiftHandoverModal && currentWorker && (
           <ShiftHandoverModal
             isOpen={showShiftHandoverModal}
             onClose={handleCloseShiftHandoverModal}
@@ -1825,7 +1859,7 @@ export const App: React.FC = () => {
           />
         )}
 
-        {currentWorker && (
+        {showKaizenModal && currentWorker && (
           <KaizenSubmissionModal
             isOpen={showKaizenModal}
             onClose={handleCloseKaizenModal}
@@ -1867,6 +1901,10 @@ export const App: React.FC = () => {
           />
         )}
 
+      </React.Suspense>
+
+      {/* Offline Queue Drawer terisolasi agar tidak memicu overlay spinner modal saat boot */}
+      <React.Suspense fallback={null}>
         <OfflineQueueDrawer />
       </React.Suspense>
 

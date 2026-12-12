@@ -337,7 +337,7 @@ export const SupervisorIncidentValidationModal: React.FC<SupervisorIncidentValid
               </div>
 
               <div className="relative rounded-xl overflow-hidden border border-zinc-800 bg-black max-h-56 flex items-center justify-center group">
-                <img
+                <img loading="lazy" decoding="async"
                   src={displayPhotoUrl}
                   alt="Bukti Foto Insiden K3"
                   className="w-full max-h-56 object-cover transition-transform duration-300 group-hover:scale-105"
@@ -674,7 +674,7 @@ export const SupervisorIncidentValidationModal: React.FC<SupervisorIncidentValid
                   {afterPhotoUrl ? (
                     <div className="flex items-center gap-2">
                       <div className="w-12 h-12 rounded-lg overflow-hidden border border-emerald-500/40 bg-black shrink-0">
-                        <img
+                        <img loading="lazy" decoding="async"
                           src={afterPhotoUrl}
                           alt="After Foto CAPA"
                           className="w-full h-full object-cover"

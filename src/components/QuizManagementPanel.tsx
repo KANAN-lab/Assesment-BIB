@@ -11,6 +11,7 @@ import {
 } from '../lib/supabaseService';
 import { SystemConfigService } from '../domain/SystemConfigService';
 import { SwalService } from '../domain/SwalService';
+import { PaginationBar } from './ui/PaginationBar';
 
 interface QuizFormData {
   question: string;
@@ -44,6 +45,12 @@ export const QuizManagementPanel: React.FC = () => {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [filterCat, setFilterCat] = useState<string>('all');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+
+  useEffect(() => {
+    setPage(1);
+  }, [filterCat]);
   const [isAddingCategory, setIsAddingCategory] = useState(false);
   const [newCategoryInput, setNewCategoryInput] = useState('');
 
@@ -215,14 +222,17 @@ export const QuizManagementPanel: React.FC = () => {
         </div>
       ) : (
         <div className="space-y-2">
-          {filtered.map((q, idx) => {
-            const isExpanded = expandedId === q.id;
-            return (
-              <div key={q.id} className="bg-zinc-950 border border-zinc-800 rounded-xl overflow-hidden">
-                <div className="flex items-start gap-3 p-3.5">
-                  <div className="w-6 h-6 shrink-0 bg-zinc-800 rounded-lg flex items-center justify-center text-[10px] font-black text-zinc-400 mt-0.5">
-                    {idx + 1}
-                  </div>
+          {(() => {
+            const safePage = Math.min(page, Math.max(1, Math.ceil(filtered.length / pageSize)));
+            const startOffset = (safePage - 1) * pageSize;
+            return filtered.slice(startOffset, startOffset + pageSize).map((q, idx) => {
+              const isExpanded = expandedId === q.id;
+              return (
+                <div key={q.id} className="bg-zinc-950 border border-zinc-800 rounded-xl overflow-hidden">
+                  <div className="flex items-start gap-3 p-3.5">
+                    <div className="w-6 h-6 shrink-0 bg-zinc-800 rounded-lg flex items-center justify-center text-[10px] font-black text-zinc-400 mt-0.5">
+                      {startOffset + idx + 1}
+                    </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap mb-1">
                       <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded border ${CAT_COLORS[q.category] ?? ''}`}>{q.category}</span>
@@ -270,8 +280,19 @@ export const QuizManagementPanel: React.FC = () => {
                   </div>
                 </div>
               </div>
-            );
-          })}
+              );
+            });
+          })()}
+          <div className="rounded-xl border border-zinc-800 overflow-hidden mt-2">
+            <PaginationBar
+              currentPage={page}
+              totalItems={filtered.length}
+              pageSize={pageSize}
+              onPageChange={setPage}
+              onPageSizeChange={setPageSize}
+              itemLabel="soal"
+            />
+          </div>
         </div>
       )}
 

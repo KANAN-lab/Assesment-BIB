@@ -1,37 +1,37 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { WorkerProfile, IncidentReport } from '../types/assessment';
 import { matrixEngine } from '../domain/CompetencyMatrixEngine';
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
 import {
   UserCheck, TrendingUp, TableProperties,
   Search, Flame, ShieldCheck, Award, ChevronRight,
   BarChart3, CheckCircle, AlertTriangle, Download,
   ShieldAlert, Clock, CheckCircle2, History, Loader2, AlertCircle,
-  Lightbulb, Sparkles, Truck, HardHat, FileText, QrCode, GraduationCap
+  Lightbulb, Sparkles, Truck, HardHat, FileText, QrCode, GraduationCap, HelpCircle
 } from 'lucide-react';
 import {
   RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar, ResponsiveContainer, Tooltip as RechartsTooltip
 } from 'recharts';
 import { WorkerAvatar } from './WorkerAvatar';
 import { SkeletonLoader } from './SkeletonLoader';
+import { CustomDataTable, DataTableColumn } from './CustomDataTable';
 import { RoleEntity } from '../domain/RoleEntity';
 import { WorkerEntity } from '../domain/WorkerEntity';
-import { ExecutivePDFReportGenerator } from '../lib/pdfReportService';
+import { lazyWithRetry } from '../lib/lazyWithRetry';
 
-// ─── Granular Lazy-Loaded Sub-Panels (Performance Optimization) ───
-const CompetencyGapAnalysisModal = React.lazy(() => import('./CompetencyGapAnalysisModal').then(m => ({ default: m.CompetencyGapAnalysisModal })));
-const QrBadgeScannerModal = React.lazy(() => import('./QrBadgeScannerModal').then(m => ({ default: m.QrBadgeScannerModal })));
-const SupervisorIncidentKanban = React.lazy(() => import('./SupervisorIncidentKanban').then(m => ({ default: m.SupervisorIncidentKanban })));
-const SupervisorIncidentValidationModal = React.lazy(() => import('./SupervisorIncidentValidationModal').then(m => ({ default: m.SupervisorIncidentValidationModal })));
-const KaizenKanbanBoard = React.lazy(() => import('./KaizenKanbanBoard').then(m => ({ default: m.KaizenKanbanBoard })));
-const MheLicensePanel = React.lazy(() => import('./MheLicensePanel').then(m => ({ default: m.MheLicensePanel })));
-const PpeManagementPanel = React.lazy(() => import('./PpeManagementPanel').then(m => ({ default: m.PpeManagementPanel })));
-const ExecutiveReportPanel = React.lazy(() => import('./ExecutiveReportPanel').then(m => ({ default: m.ExecutiveReportPanel })));
-const DisciplinaryPanel = React.lazy(() => import('./DisciplinaryPanel').then(m => ({ default: m.DisciplinaryPanel })));
-const Audit5sPanel = React.lazy(() => import('./Audit5sPanel').then(m => ({ default: m.Audit5sPanel })));
-const SafetyPatrolKanban = React.lazy(() => import('./SafetyPatrolKanban').then(m => ({ default: m.SafetyPatrolKanban })));
-const TrainingMonitoringPanel = React.lazy(() => import('./TrainingMonitoringPanel').then(m => ({ default: m.TrainingMonitoringPanel })));
+// ─── Granular Lazy-Loaded Sub-Panels (Chunk-Safe Auto-Retry) ───
+const CompetencyGapAnalysisModal = lazyWithRetry(() => import('./CompetencyGapAnalysisModal').then(m => ({ default: m.CompetencyGapAnalysisModal })));
+const QrBadgeScannerModal = lazyWithRetry(() => import('./QrBadgeScannerModal').then(m => ({ default: m.QrBadgeScannerModal })));
+const BibScoreInfoModal = lazyWithRetry(() => import('./BibScoreInfoModal').then(m => ({ default: m.BibScoreInfoModal })));
+const SupervisorIncidentKanban = lazyWithRetry(() => import('./SupervisorIncidentKanban').then(m => ({ default: m.SupervisorIncidentKanban })));
+const SupervisorIncidentValidationModal = lazyWithRetry(() => import('./SupervisorIncidentValidationModal').then(m => ({ default: m.SupervisorIncidentValidationModal })));
+const KaizenKanbanBoard = lazyWithRetry(() => import('./KaizenKanbanBoard').then(m => ({ default: m.KaizenKanbanBoard })));
+const MheLicensePanel = lazyWithRetry(() => import('./MheLicensePanel').then(m => ({ default: m.MheLicensePanel })));
+const PpeManagementPanel = lazyWithRetry(() => import('./PpeManagementPanel').then(m => ({ default: m.PpeManagementPanel })));
+const ExecutiveReportPanel = lazyWithRetry(() => import('./ExecutiveReportPanel').then(m => ({ default: m.ExecutiveReportPanel })));
+const DisciplinaryPanel = lazyWithRetry(() => import('./DisciplinaryPanel').then(m => ({ default: m.DisciplinaryPanel })));
+const Audit5sPanel = lazyWithRetry(() => import('./Audit5sPanel').then(m => ({ default: m.Audit5sPanel })));
+const SafetyPatrolKanban = lazyWithRetry(() => import('./SafetyPatrolKanban').then(m => ({ default: m.SafetyPatrolKanban })));
+const TrainingMonitoringPanel = lazyWithRetry(() => import('./TrainingMonitoringPanel').then(m => ({ default: m.TrainingMonitoringPanel })));
 
 import { KaizenService } from '../lib/kaizenService';
 import { SystemConfigService } from '../domain/SystemConfigService';
@@ -69,6 +69,7 @@ export const SupervisorConsole: React.FC<SupervisorConsoleProps> = ({
   const [search, setSearch] = useState('');
   const [isGapModalOpen, setIsGapModalOpen] = useState(false);
   const [isQrScannerOpen, setIsQrScannerOpen] = useState(false);
+  const [bibInfoWorker, setBibInfoWorker] = useState<WorkerProfile | null>(null);
   const [pendingKaizenCount, setPendingKaizenCount] = useState(0);
 
   // Incidents tab state
@@ -184,9 +185,53 @@ export const SupervisorConsole: React.FC<SupervisorConsoleProps> = ({
     );
   }, [activeWorker]);
 
-  const handleExportPDF = () => {
+  const handleExportPDF = async () => {
+    const { ExecutivePDFReportGenerator } = await import('../lib/pdfReportService');
     ExecutivePDFReportGenerator.generateExecutiveReport(operationalWorkers, 'Supervisor Logistik');
   };
+
+  const auditHistoryColumns = useMemo<DataTableColumn<AuditHistoryEntry>[]>(() => [
+    {
+      key: 'workerName',
+      header: 'Nama Worker',
+      sortable: true,
+      render: (entry) => <span className="font-semibold text-white">{entry.workerName ?? entry.workerId}</span>,
+    },
+    {
+      key: 'bibScore',
+      header: 'BIB Score',
+      sortable: true,
+      render: (entry) => {
+        const scoreColor =
+          entry.bibScore >= 90 ? 'text-emerald-400' :
+          entry.bibScore >= 80 ? 'text-indigo-400' :
+          entry.bibScore >= 70 ? 'text-amber-400' : 'text-rose-400';
+        return <span className={`font-black font-mono ${scoreColor}`}>{entry.bibScore.toFixed(1)}</span>;
+      },
+    },
+    {
+      key: 'totalPoints',
+      header: 'Total Poin',
+      sortable: true,
+      render: (entry) => <span className="text-amber-300 font-bold font-mono">{entry.totalPoints.toLocaleString()}</span>,
+    },
+    {
+      key: 'recordedAt',
+      header: 'Tanggal Audit',
+      sortable: true,
+      render: (entry) => (
+        <span className="text-zinc-400">
+          {new Date(entry.recordedAt).toLocaleDateString('id-ID', {
+            day: 'numeric',
+            month: 'short',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+          })}
+        </span>
+      ),
+    },
+  ], []);
 
   // Filtered incidents
   const filteredIncidents = useMemo(() => {
@@ -473,7 +518,7 @@ export const SupervisorConsole: React.FC<SupervisorConsoleProps> = ({
 
       {/* ─ MODAL VALIDASI INSIDEN SUPERVISOR ─ */}
       {validatingIncident && (
-        <React.Suspense fallback={null}>
+        <React.Suspense fallback={<div className="fixed inset-0 z-[9998] bg-black/60 flex items-center justify-center"><Loader2 className="w-6 h-6 text-emerald-400 animate-spin" /></div>}>
           <SupervisorIncidentValidationModal
             incident={validatingIncident}
             workers={workers}
@@ -587,41 +632,19 @@ export const SupervisorConsole: React.FC<SupervisorConsoleProps> = ({
 
           {auditHistoryLoading ? (
             <div className="flex justify-center py-12"><Loader2 className="w-6 h-6 text-zinc-500 animate-spin" /></div>
-          ) : auditHistory.length === 0 ? (
-            <div className="text-center py-12 text-zinc-500">
-              <History className="w-8 h-8 mx-auto mb-2 text-zinc-700" />
-              Belum ada riwayat skor audit tersimpan.
-            </div>
           ) : (
-            <div className="card overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs">
-                  <thead>
-                    <tr className="border-b border-zinc-800 bg-zinc-950">
-                      <th className="text-left px-4 py-3 text-zinc-500 font-bold uppercase text-[10px] tracking-wider">Nama Worker</th>
-                      <th className="text-left px-4 py-3 text-zinc-500 font-bold uppercase text-[10px] tracking-wider">BIB Score</th>
-                      <th className="text-left px-4 py-3 text-zinc-500 font-bold uppercase text-[10px] tracking-wider">Total Poin</th>
-                      <th className="text-left px-4 py-3 text-zinc-500 font-bold uppercase text-[10px] tracking-wider">Tanggal Audit</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {auditHistory.map((entry, idx) => {
-                      const scoreColor = entry.bibScore >= 90 ? 'text-emerald-400' : entry.bibScore >= 80 ? 'text-indigo-400' : entry.bibScore >= 70 ? 'text-amber-400' : 'text-rose-400';
-                      return (
-                        <tr key={entry.id} className={`border-b border-zinc-800/50 hover:bg-zinc-900/50 transition ${idx % 2 === 0 ? '' : 'bg-zinc-950/40'}`}>
-                          <td className="px-4 py-2.5 font-semibold text-white">{entry.workerName ?? entry.workerId}</td>
-                          <td className={`px-4 py-2.5 font-black font-mono ${scoreColor}`}>{entry.bibScore.toFixed(1)}</td>
-                          <td className="px-4 py-2.5 text-amber-300 font-bold">{entry.totalPoints.toLocaleString()}</td>
-                          <td className="px-4 py-2.5 text-zinc-400">
-                            {new Date(entry.recordedAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+            <CustomDataTable
+              columns={auditHistoryColumns}
+              data={auditHistory}
+              searchPlaceholder="Cari nama worker atau ID..."
+              searchFields={['workerName', 'workerId']}
+              defaultSortKey="recordedAt"
+              defaultSortDir="desc"
+              pageSizeOptions={[10, 25, 50, 100]}
+              exportFileName="Riwayat_Skor_Audit_BIB"
+              getRowId={(entry) => entry.id}
+              emptyMessage="Belum ada riwayat skor audit tersimpan."
+            />
           )}
         </div>
       )}
@@ -854,7 +877,18 @@ export const SupervisorConsole: React.FC<SupervisorConsoleProps> = ({
                 </div>
 
                 <div className="text-right shrink-0">
-                  <div className="text-xs text-zinc-500 mb-1">Skor BIB</div>
+                  <div className="flex items-center justify-end gap-1.5 mb-1">
+                    <span className="text-xs text-zinc-500">Skor BIB</span>
+                    <button
+                      type="button"
+                      onClick={() => setBibInfoWorker(activeWorker)}
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[10px] font-bold text-zinc-300 hover:text-white transition"
+                      title="Lihat penjelasan & rumus perhitungan Skor BIB"
+                    >
+                      <HelpCircle className="w-3 h-3 text-emerald-400" />
+                      <span>Rumus</span>
+                    </button>
+                  </div>
                   <div className={`text-3xl font-black ${getScoreColor(activeWorker.bibScores.totalScore)}`}>
                     {activeWorker.bibScores.totalScore.toFixed(1)}
                   </div>
@@ -1035,33 +1069,47 @@ export const SupervisorConsole: React.FC<SupervisorConsoleProps> = ({
       </div>
 
       {/* Competency Gap Analysis Modal */}
-      <React.Suspense fallback={null}>
-        <CompetencyGapAnalysisModal
-          isOpen={isGapModalOpen}
-          onClose={() => setIsGapModalOpen(false)}
-          workers={operationalWorkers}
-        />
-      </React.Suspense>
+      {isGapModalOpen && (
+        <React.Suspense fallback={<div className="fixed inset-0 z-[9998] bg-black/60 flex items-center justify-center"><Loader2 className="w-6 h-6 text-emerald-400 animate-spin" /></div>}>
+          <CompetencyGapAnalysisModal
+            isOpen={isGapModalOpen}
+            onClose={() => setIsGapModalOpen(false)}
+            workers={operationalWorkers}
+          />
+        </React.Suspense>
+      )}
 
       {/* Quick QR ID Card & SIO MHE Inspector Modal */}
-      <React.Suspense fallback={null}>
-        <QrBadgeScannerModal
-          isOpen={isQrScannerOpen}
-          onClose={() => setIsQrScannerOpen(false)}
-          workers={operationalWorkers}
-          onSelectWorkerOnly={(w) => {
-            setSelectedWorkerId(w.id);
-            setActiveTab('team');
-            setIsQrScannerOpen(false);
-          }}
-          onSelectWorkerForAudit={(w) => {
-            setSelectedWorkerId(w.id);
-            setActiveTab('team');
-            setIsQrScannerOpen(false);
-            onOpenMatrixAudit?.(w);
-          }}
-        />
-      </React.Suspense>
+      {isQrScannerOpen && (
+        <React.Suspense fallback={<div className="fixed inset-0 z-[9998] bg-black/60 flex items-center justify-center"><Loader2 className="w-6 h-6 text-emerald-400 animate-spin" /></div>}>
+          <QrBadgeScannerModal
+            isOpen={isQrScannerOpen}
+            onClose={() => setIsQrScannerOpen(false)}
+            workers={operationalWorkers}
+            onSelectWorkerOnly={(w) => {
+              setSelectedWorkerId(w.id);
+              setActiveTab('team');
+              setIsQrScannerOpen(false);
+            }}
+            onSelectWorkerForAudit={(w) => {
+              setSelectedWorkerId(w.id);
+              setActiveTab('team');
+              setIsQrScannerOpen(false);
+              onOpenMatrixAudit?.(w);
+            }}
+          />
+        </React.Suspense>
+      )}
+
+      {/* BIB Score Info & Formula Modal */}
+      {bibInfoWorker && (
+        <React.Suspense fallback={<div className="fixed inset-0 z-[9998] bg-black/60 flex items-center justify-center"><Loader2 className="w-6 h-6 text-emerald-400 animate-spin" /></div>}>
+          <BibScoreInfoModal
+            worker={bibInfoWorker}
+            onClose={() => setBibInfoWorker(null)}
+          />
+        </React.Suspense>
+      )}
       </>)}
 
     </div>

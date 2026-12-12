@@ -10,10 +10,10 @@ import { X, Save, AlertCircle, CheckCircle2, Info, HelpCircle, TableProperties, 
 import { WorkerAvatar } from './WorkerAvatar';
 
 export interface IntegrityRatings {
-  honesty: number;        // 1-5: Kejujuran Data & Laporan
-  punctuality: number;    // 1-5: Disiplin Waktu & Shift
-  compliance: number;     // 1-5: Kepatuhan SOP Tanpa Diawasi
-  accountability: number; // 1-5: Tanggung Jawab & Serah Terima
+  honesty: number | null;        // 1-5: Kejujuran Data & Laporan
+  punctuality: number | null;    // 1-5: Disiplin Waktu & Shift
+  compliance: number | null;     // 1-5: Kepatuhan SOP Tanpa Diawasi
+  accountability: number | null; // 1-5: Tanggung Jawab & Serah Terima
 }
 
 const INTEGRITY_INDICATORS: { key: keyof IntegrityRatings; label: string; desc: string }[] = [
@@ -32,7 +32,14 @@ const SANCTION_INTEGRITY_PENALTY: Record<ViolationLevel, number> = {
   remedial_evaluation: 10,
 };
 
-const DEFAULT_INTEGRITY_RATINGS: IntegrityRatings = {
+const EMPTY_INTEGRITY_RATINGS: IntegrityRatings = {
+  honesty: null,
+  punctuality: null,
+  compliance: null,
+  accountability: null,
+};
+
+const PERFECT_INTEGRITY_RATINGS: IntegrityRatings = {
   honesty: 5,
   punctuality: 5,
   compliance: 5,
@@ -134,17 +141,19 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
     return Math.min(100, total);
   }, [activeSanctions]);
 
+  const hasSavedIntegrity = Number(worker.bibScores?.integrity ?? 0) > 0;
+
   const initialIntegrityRatings = useMemo<IntegrityRatings>(() => {
     const saved = Number(worker.bibScores?.integrity ?? 0);
     if (saved > 0) {
       return deriveRatingsFromRubricScore(saved + activeSanctionPenalty);
     }
-    return { ...DEFAULT_INTEGRITY_RATINGS };
+    return { ...EMPTY_INTEGRITY_RATINGS };
   }, [worker.bibScores?.integrity, activeSanctionPenalty]);
 
   const [integrityRatings, setIntegrityRatings] = useState<IntegrityRatings>(initialIntegrityRatings);
   const [integrityTouched, setIntegrityTouched] = useState<boolean>(false);
-  const [showIntegrityPanel, setShowIntegrityPanel] = useState<boolean>(false);
+  const [showIntegrityPanel, setShowIntegrityPanel] = useState<boolean>(() => !hasSavedIntegrity);
 
   // Jika sanksi cloud baru datang dan user belum mengubah rubrik, sesuaikan baseline otomatis
   useEffect(() => {
@@ -159,17 +168,29 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
     }
   }, [activeSanctions.length]);
 
-  const rubricScore = useMemo(() => {
-    const sum =
-      integrityRatings.honesty +
-      integrityRatings.punctuality +
-      integrityRatings.compliance +
-      integrityRatings.accountability;
-    return Math.round((sum / 20) * 100);
-  }, [integrityRatings]);
+  const filledIntegrityCount = useMemo(
+    () =>
+      INTEGRITY_INDICATORS.filter((ind) => {
+        const v = integrityRatings[ind.key];
+        return typeof v === 'number' && v >= 1 && v <= 5;
+      }).length,
+    [integrityRatings]
+  );
 
-  const finalIntegrityScore = useMemo(
-    () => Math.max(0, Math.min(100, rubricScore - activeSanctionPenalty)),
+  const isIntegrityComplete = filledIntegrityCount === INTEGRITY_INDICATORS.length;
+
+  const rubricScore = useMemo<number | null>(() => {
+    if (!isIntegrityComplete) return null;
+    const sum =
+      (integrityRatings.honesty ?? 0) +
+      (integrityRatings.punctuality ?? 0) +
+      (integrityRatings.compliance ?? 0) +
+      (integrityRatings.accountability ?? 0);
+    return Math.round((sum / 20) * 100);
+  }, [integrityRatings, isIntegrityComplete]);
+
+  const finalIntegrityScore = useMemo<number | null>(
+    () => (rubricScore !== null ? Math.max(0, Math.min(100, rubricScore - activeSanctionPenalty)) : null),
     [rubricScore, activeSanctionPenalty]
   );
 
@@ -262,7 +283,11 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
     }
 
     const diffCount = countChangedItems(existing.scores);
-    if (diffCount > 0 || existing.integrityRatings) {
+    const hasDraftIntegrity = Boolean(
+      existing.integrityRatings &&
+      Object.values(existing.integrityRatings).some((v) => typeof v === 'number' && v >= 1 && v <= 5)
+    );
+    if (diffCount > 0 || hasDraftIntegrity) {
       setPendingDraft({ ...existing, changedCount: Math.max(diffCount, existing.changedCount || 1) });
     } else {
       try {
@@ -308,9 +333,10 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
     }
     setScores(sanitized);
     if (pendingDraft.integrityRatings) {
-      const clampRating = (v: unknown) => {
+      const clampRating = (v: unknown): number | null => {
+        if (v === null || v === undefined) return null;
         const n = Number(v);
-        return Number.isFinite(n) ? Math.max(1, Math.min(5, Math.round(n))) : 5;
+        return Number.isFinite(n) && n >= 1 ? Math.max(1, Math.min(5, Math.round(n))) : null;
       };
       setIntegrityRatings({
         honesty: clampRating(pendingDraft.integrityRatings.honesty),
@@ -340,6 +366,7 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
 
   const handleIntegrityChange = (key: keyof IntegrityRatings, val: number) => {
     setSaveError(null);
+    setValidationError(null);
     if (pendingDraft) setPendingDraft(null);
     setIntegrityTouched(true);
     setIsDirty(true);
@@ -414,16 +441,28 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
     () => (percentage >= 100 ? 100 : Math.min(100, Math.max(60, Math.round(percentage * 0.95 + 4)))),
     [percentage]
   );
-  const projectedTotalBib = useMemo(
-    () => Number((projectedBehavior * 0.35 + finalIntegrityScore * 0.30 + projectedBenchmark * 0.35).toFixed(1)),
+  const projectedTotalBib = useMemo<number | null>(
+    () =>
+      finalIntegrityScore !== null
+        ? Number((projectedBehavior * 0.35 + finalIntegrityScore * 0.30 + projectedBenchmark * 0.35).toFixed(1))
+        : null,
     [projectedBehavior, finalIntegrityScore, projectedBenchmark]
   );
 
-  // Handle Save — await persistence before clearing draft & closing modal
+  // Handle Save — wajib melengkapi 4 indikator Integritas sebelum simpan ke server
   const handleSave = async () => {
     if (saving) return;
+    if (!isIntegrityComplete || finalIntegrityScore === null) {
+      setShowIntegrityPanel(true);
+      setValidationError(
+        `Penilaian Integritas Universal belum lengkap (${filledIntegrityCount}/4 indikator dipilih). Pilih skala 1–5 pada seluruh 4 indikator sebelum menyimpan audit.`
+      );
+      return;
+    }
+
     setSaving(true);
     setSaveError(null);
+    setValidationError(null);
 
     const behaviorVal = projectedBehavior;
     const benchmarkVal = projectedBenchmark;
@@ -614,11 +653,15 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
             <div>
               <span className="text-[10px] uppercase tracking-wider text-zinc-500 font-bold block">Proyeksi Skor BIB</span>
               <div className="flex items-baseline gap-1.5">
-                <span className={`text-base font-black ${projectedTotalBib >= 80 ? 'text-emerald-400' : projectedTotalBib >= 70 ? 'text-amber-400' : 'text-rose-400'}`}>
-                  {projectedTotalBib.toFixed(1)}
-                </span>
+                {projectedTotalBib !== null ? (
+                  <span className={`text-base font-black ${projectedTotalBib >= 80 ? 'text-emerald-400' : projectedTotalBib >= 70 ? 'text-amber-400' : 'text-rose-400'}`}>
+                    {projectedTotalBib.toFixed(1)}
+                  </span>
+                ) : (
+                  <span className="text-base font-black text-amber-400">—</span>
+                )}
                 <span className="text-[10px] font-mono text-zinc-400">
-                  (B:{projectedBehavior} · I:{finalIntegrityScore} · Bn:{projectedBenchmark})
+                  (B:{projectedBehavior} · I:{finalIntegrityScore !== null ? finalIntegrityScore : 'Belum diisi'} · Bn:{projectedBenchmark})
                 </span>
               </div>
             </div>
@@ -656,22 +699,32 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
         </div>
 
         {/* Universal 4-Indicator Integrity Evaluation Strip (Berlaku adil untuk seluruh 9 role) */}
-        <div className={`border-b px-6 py-2.5 text-xs ${activeSanctions.length > 0 ? 'bg-amber-950/25 border-amber-500/30' : 'bg-zinc-900/90 border-zinc-800'}`}>
+        <div className={`border-b px-6 py-2.5 text-xs ${activeSanctions.length > 0 ? 'bg-amber-950/25 border-amber-500/30' : !isIntegrityComplete ? 'bg-amber-950/15 border-amber-500/25' : 'bg-zinc-900/90 border-zinc-800'}`}>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 flex-wrap">
-              <ShieldCheck className={`w-4 h-4 shrink-0 ${finalIntegrityScore >= 85 ? 'text-emerald-400' : finalIntegrityScore >= 70 ? 'text-amber-400' : 'text-rose-400'}`} />
+              <ShieldCheck className={`w-4 h-4 shrink-0 ${finalIntegrityScore === null ? 'text-amber-400' : finalIntegrityScore >= 85 ? 'text-emerald-400' : finalIntegrityScore >= 70 ? 'text-amber-400' : 'text-rose-400'}`} />
               <span className="font-bold text-white">Integritas Universal (Bobot 30%):</span>
-              <span className={`font-mono font-black px-2 py-0.5 rounded-md border ${finalIntegrityScore >= 85 ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30' : finalIntegrityScore >= 70 ? 'bg-amber-500/10 text-amber-300 border-amber-500/30' : 'bg-rose-500/10 text-rose-300 border-rose-500/30'}`}>
-                {finalIntegrityScore} / 100
-              </span>
+              {finalIntegrityScore !== null ? (
+                <span className={`font-mono font-black px-2 py-0.5 rounded-md border ${finalIntegrityScore >= 85 ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30' : finalIntegrityScore >= 70 ? 'bg-amber-500/10 text-amber-300 border-amber-500/30' : 'bg-rose-500/10 text-rose-300 border-rose-500/30'}`}>
+                  {finalIntegrityScore} / 100
+                </span>
+              ) : (
+                <span className="font-mono font-bold px-2 py-0.5 rounded-md border bg-amber-500/10 text-amber-300 border-amber-500/30">
+                  Belum Dinilai ({filledIntegrityCount}/4)
+                </span>
+              )}
               {activeSanctions.length > 0 ? (
                 <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-300">
                   <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                   <span>{activeSanctions.length} Sanksi Aktif (-{activeSanctionPenalty} poin integritas)</span>
                 </span>
-              ) : (
+              ) : finalIntegrityScore !== null ? (
                 <span className="text-[11px] text-zinc-400">
                   Rubrik {rubricScore}/100 · Bebas sanksi disiplin aktif
+                </span>
+              ) : (
+                <span className="text-[11px] text-amber-200/80">
+                  Pilih nilai 1–5 pada ke-4 indikator di bawah sebelum menyimpan
                 </span>
               )}
             </div>
@@ -703,10 +756,11 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        setIntegrityRatings({ ...DEFAULT_INTEGRITY_RATINGS });
+                        setIntegrityRatings({ ...PERFECT_INTEGRITY_RATINGS });
                         setIntegrityTouched(true);
                         setIsDirty(true);
                         setSaveError(null);
+                        setValidationError(null);
                       }}
                       className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-[10px] font-bold transition shrink-0"
                     >
@@ -719,10 +773,27 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                 {INTEGRITY_INDICATORS.map((ind) => {
                   const val = integrityRatings[ind.key];
+                  const isMissing = val === null;
                   return (
-                    <div key={ind.key} className="p-3 rounded-xl bg-zinc-950 border border-zinc-800 flex flex-col justify-between gap-2">
+                    <div
+                      key={ind.key}
+                      className={`p-3 rounded-xl bg-zinc-950 border flex flex-col justify-between gap-2 transition ${
+                        isMissing
+                          ? validationError
+                            ? 'border-rose-500/60'
+                            : 'border-amber-500/30'
+                          : 'border-zinc-800'
+                      }`}
+                    >
                       <div>
-                        <div className="text-[11px] font-bold text-white">{ind.label}</div>
+                        <div className="flex items-center justify-between gap-1.5">
+                          <div className="text-[11px] font-bold text-white">{ind.label}</div>
+                          {isMissing && (
+                            <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/30 shrink-0">
+                              Pilih
+                            </span>
+                          )}
+                        </div>
                         <div className="text-[10px] text-zinc-500 leading-snug mt-0.5">{ind.desc}</div>
                       </div>
                       <div className="flex items-center gap-1 pt-1">

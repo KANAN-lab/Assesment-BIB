@@ -123,6 +123,33 @@ export const WorkerCompetencyModal: React.FC<WorkerCompetencyModalProps> = ({
 
         {/* Content Scrollable */}
         <div className="flex-1 min-h-0 overflow-y-auto p-6 space-y-5 custom-scrollbar">
+          {/* Ringkasan Transparan Rumus 3 Pilar BIB */}
+          <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3.5 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-bold text-white flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                Komposisi Skor BIB ({worker.bibScores.totalScore.toFixed(1)} / 100)
+              </span>
+              <span className="text-[10px] font-mono text-zinc-400">
+                Rumus: (B × 35%) + (I × 30%) + (Bn × 35%)
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="bg-zinc-900 border border-zinc-800/80 rounded-lg px-2.5 py-1.5">
+                <div className="text-[9px] font-bold uppercase text-zinc-500">Behavior (35%)</div>
+                <div className="text-xs font-black font-mono text-emerald-400">{(worker.bibScores.behavior ?? 0).toFixed(1)}</div>
+              </div>
+              <div className="bg-zinc-900 border border-zinc-800/80 rounded-lg px-2.5 py-1.5">
+                <div className="text-[9px] font-bold uppercase text-zinc-500">Integrity (30%)</div>
+                <div className="text-xs font-black font-mono text-cyan-400">{(worker.bibScores.integrity ?? 0).toFixed(1)}</div>
+              </div>
+              <div className="bg-zinc-900 border border-zinc-800/80 rounded-lg px-2.5 py-1.5">
+                <div className="text-[9px] font-bold uppercase text-zinc-500">Benchmark (35%)</div>
+                <div className="text-xs font-black font-mono text-amber-400">{(worker.bibScores.benchmark ?? 0).toFixed(1)}</div>
+              </div>
+            </div>
+          </div>
+
           {!hasAuditData && (
             <div className="text-xs text-zinc-400 bg-zinc-950 border border-zinc-800/80 rounded-xl p-3 flex items-center gap-2.5">
               <ChevronRight className="w-4 h-4 text-amber-400 shrink-0" />

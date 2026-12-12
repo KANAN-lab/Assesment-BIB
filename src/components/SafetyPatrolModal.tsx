@@ -309,7 +309,7 @@ export const SafetyPatrolModal: React.FC<SafetyPatrolModalProps> = ({
 
               {photoPreview && (
                 <div className="flex items-center gap-2">
-                  <img
+                  <img loading="lazy" decoding="async"
                     src={photoPreview}
                     alt="Pratinjau Temuan"
                     className="w-10 h-10 rounded-lg object-cover border border-zinc-700 shadow-sm"

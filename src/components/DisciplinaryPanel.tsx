@@ -47,6 +47,7 @@ import { IdempotencyEngine } from '../domain/IdempotencyEngine';
 import { fetchAllSopModules } from '../lib/sopService';
 import { SopModule } from '../types/sop';
 import { SwalService } from '../domain/SwalService';
+import { PaginationBar } from './ui/PaginationBar';
 
 interface DisciplinaryPanelProps {
   workers: WorkerProfile[];
@@ -62,6 +63,8 @@ export const DisciplinaryPanel: React.FC<DisciplinaryPanelProps> = ({
   const [activeSubTab, setActiveSubTab] = useState<'list' | 'create' | 'matrix'>('list');
   const [actions, setActions] = useState<DisciplinaryActionEntity[]>([]);
   const [sopModules, setSopModules] = useState<SopModule[]>([]);
+  const [listPage, setListPage] = useState(1);
+  const [listPageSize, setListPageSize] = useState(10);
 
   // Search & Filter State
   const [search, setSearch] = useState('');
@@ -69,6 +72,10 @@ export const DisciplinaryPanel: React.FC<DisciplinaryPanelProps> = ({
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [divisionFilter, setDivisionFilter] = useState('all');
+
+  useEffect(() => {
+    setListPage(1);
+  }, [search, levelFilter, categoryFilter, statusFilter, divisionFilter]);
 
   // Form State
   const [selectedWorkerId, setSelectedWorkerId] = useState('');
@@ -472,7 +479,10 @@ export const DisciplinaryPanel: React.FC<DisciplinaryPanelProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-zinc-800/60">
-                    {filteredActions.map((action) => {
+                    {(() => {
+                      const safePage = Math.min(listPage, Math.max(1, Math.ceil(filteredActions.length / listPageSize)));
+                      return filteredActions.slice((safePage - 1) * listPageSize, safePage * listPageSize);
+                    })().map((action) => {
                       const meta = VIOLATION_META[action.violationLevel];
                       const cat = CATEGORY_META[action.violationCategory];
                       return (
@@ -579,6 +589,14 @@ export const DisciplinaryPanel: React.FC<DisciplinaryPanelProps> = ({
                   </tbody>
                 </table>
               </div>
+              <PaginationBar
+                currentPage={listPage}
+                totalItems={filteredActions.length}
+                pageSize={listPageSize}
+                onPageChange={setListPage}
+                onPageSizeChange={setListPageSize}
+                itemLabel="catatan sanksi"
+              />
             </div>
           )}
         </div>
@@ -802,7 +820,7 @@ export const DisciplinaryPanel: React.FC<DisciplinaryPanelProps> = ({
               </div>
               {evidencePhotoUrl && (
                 <div className="flex items-center gap-2.5 p-2 bg-zinc-950/80 border border-zinc-800 rounded-xl">
-                  <img
+                  <img loading="lazy" decoding="async"
                     src={evidencePhotoUrl}
                     alt="Preview Bukti"
                     className="w-12 h-12 object-cover rounded-lg border border-zinc-700"

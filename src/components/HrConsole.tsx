@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Users,
   BookOpen,
@@ -6,31 +6,34 @@ import {
   FileCheck,
   Search,
   GraduationCap,
-  HelpCircle
+  HelpCircle,
+  Loader2
 } from 'lucide-react';
 import { WorkerProfile } from '../types/assessment';
 import { RoleEntity } from '../domain/RoleEntity';
 import { WorkerEntity } from '../domain/WorkerEntity';
 import { WorkerAvatar } from './WorkerAvatar';
 import { SystemConfigService } from '../domain/SystemConfigService';
+import { PaginationBar } from './ui/PaginationBar';
+import { lazyWithRetry } from '../lib/lazyWithRetry';
 
-// Lazy-loaded specialized panels
-const SopManagementPanel = React.lazy(() =>
+// Lazy-loaded specialized panels (chunk-safe retry)
+const SopManagementPanel = lazyWithRetry(() =>
   import('./SopManagementPanel').then((m) => ({ default: m.SopManagementPanel }))
 );
-const QuizManagementPanel = React.lazy(() =>
+const QuizManagementPanel = lazyWithRetry(() =>
   import('./QuizManagementPanel').then((m) => ({ default: m.QuizManagementPanel }))
 );
-const DisciplinaryPanel = React.lazy(() =>
+const DisciplinaryPanel = lazyWithRetry(() =>
   import('./DisciplinaryPanel').then((m) => ({ default: m.DisciplinaryPanel }))
 );
-const ExecutiveReportPanel = React.lazy(() =>
+const ExecutiveReportPanel = lazyWithRetry(() =>
   import('./ExecutiveReportPanel').then((m) => ({ default: m.ExecutiveReportPanel }))
 );
-const CompetencyGapAnalysisModal = React.lazy(() =>
+const CompetencyGapAnalysisModal = lazyWithRetry(() =>
   import('./CompetencyGapAnalysisModal').then((m) => ({ default: m.CompetencyGapAnalysisModal }))
 );
-const TrainingMonitoringPanel = React.lazy(() =>
+const TrainingMonitoringPanel = lazyWithRetry(() =>
   import('./TrainingMonitoringPanel').then((m) => ({ default: m.TrainingMonitoringPanel }))
 );
 
@@ -52,7 +55,13 @@ export const HrConsole: React.FC<HrConsoleProps> = ({
   const [activeTab, setActiveTab] = useState<HrTab>('competency');
   const [search, setSearch] = useState('');
   const [selectedDivision, setSelectedDivision] = useState('all');
+  const [tablePage, setTablePage] = useState(1);
+  const [tablePageSize, setTablePageSize] = useState(10);
   const [isGapModalOpen, setIsGapModalOpen] = useState(false);
+
+  useEffect(() => {
+    setTablePage(1);
+  }, [search, selectedDivision]);
 
   const operationalWorkers = useMemo(() => {
     return workers.filter((w) => RoleEntity.isOperationalWorker(w.role) && w.division.toUpperCase() !== 'SYSTEM');
@@ -272,7 +281,10 @@ export const HrConsole: React.FC<HrConsoleProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-zinc-800/60">
-                    {filteredWorkers.map((w) => (
+                    {(() => {
+                      const safePage = Math.min(tablePage, Math.max(1, Math.ceil(filteredWorkers.length / tablePageSize)));
+                      return filteredWorkers.slice((safePage - 1) * tablePageSize, safePage * tablePageSize);
+                    })().map((w) => (
                       <tr key={w.id} className="hover:bg-zinc-900/40 transition">
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-2.5">
@@ -334,6 +346,14 @@ export const HrConsole: React.FC<HrConsoleProps> = ({
                   </tbody>
                 </table>
               </div>
+              <PaginationBar
+                currentPage={tablePage}
+                totalItems={filteredWorkers.length}
+                pageSize={tablePageSize}
+                onPageChange={setTablePage}
+                onPageSizeChange={setTablePageSize}
+                itemLabel="karyawan"
+              />
             </div>
           </div>
         )}
@@ -367,7 +387,7 @@ export const HrConsole: React.FC<HrConsoleProps> = ({
 
       {/* Gap Analysis Modal */}
       {isGapModalOpen && (
-        <React.Suspense fallback={null}>
+        <React.Suspense fallback={<div className="fixed inset-0 z-[9998] bg-black/60 flex items-center justify-center"><Loader2 className="w-6 h-6 text-purple-400 animate-spin" /></div>}>
           <CompetencyGapAnalysisModal
             isOpen={isGapModalOpen}
             workers={operationalWorkers}

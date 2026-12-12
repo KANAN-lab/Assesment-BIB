@@ -17,6 +17,7 @@ import { TrainingAssignmentService, TrainingAssignmentRecord } from '../domain/T
 import { WorkerProfile } from '../types/assessment';
 import { NotificationEngine } from '../domain/NotificationEngine';
 import { supabase } from '../lib/supabaseClient';
+import { PaginationBar } from './ui/PaginationBar';
 
 interface TrainingMonitoringPanelProps {
   workers?: WorkerProfile[];
@@ -33,6 +34,12 @@ export const TrainingMonitoringPanel: React.FC<TrainingMonitoringPanelProps> = (
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'completed' | 'overdue'>('all');
   const [divisionFilter, setDivisionFilter] = useState<string>('all');
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+
+  useEffect(() => {
+    setPage(1);
+  }, [search, statusFilter, divisionFilter]);
 
   const loadAssignments = () => {
     const list = TrainingAssignmentService.getAssignments();
@@ -72,7 +79,7 @@ export const TrainingMonitoringPanel: React.FC<TrainingMonitoringPanelProps> = (
         () => {
           TrainingAssignmentService.fetchFromSupabase()
             .then(setAssignments)
-            .catch(() => {});
+            .catch(() => { });
         }
       )
       .subscribe();
@@ -285,11 +292,10 @@ export const TrainingMonitoringPanel: React.FC<TrainingMonitoringPanelProps> = (
               key={tab.id}
               type="button"
               onClick={() => setStatusFilter(tab.id as any)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
-                statusFilter === tab.id
-                  ? 'bg-emerald-600 text-white shadow'
-                  : 'text-zinc-400 hover:text-white'
-              }`}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${statusFilter === tab.id
+                ? 'bg-emerald-600 text-white shadow'
+                : 'text-zinc-400 hover:text-white'
+                }`}
             >
               {tab.label}
             </button>
@@ -319,7 +325,10 @@ export const TrainingMonitoringPanel: React.FC<TrainingMonitoringPanelProps> = (
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-800/60 text-xs">
-                {filteredAssignments.map((item) => {
+                {(() => {
+                  const safePage = Math.min(page, Math.max(1, Math.ceil(filteredAssignments.length / pageSize)));
+                  return filteredAssignments.slice((safePage - 1) * pageSize, safePage * pageSize);
+                })().map((item) => {
                   const isOverdue = checkIsOverdue(item);
 
                   return (
@@ -409,6 +418,14 @@ export const TrainingMonitoringPanel: React.FC<TrainingMonitoringPanelProps> = (
             </table>
           </div>
         )}
+        <PaginationBar
+          currentPage={page}
+          totalItems={filteredAssignments.length}
+          pageSize={pageSize}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+          itemLabel="penugasan training"
+        />
       </div>
     </div>
   );

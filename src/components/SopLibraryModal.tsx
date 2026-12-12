@@ -28,7 +28,8 @@ import {
 } from '../lib/sopService';
 import { SystemConfigService } from '../domain/SystemConfigService';
 import { TrainingAssignmentService } from '../domain/TrainingAssignmentService';
-import { SopSlideshowModal } from './SopSlideshowModal';
+import { lazyWithRetry } from '../lib/lazyWithRetry';
+const SopSlideshowModal = lazyWithRetry(() => import('./SopSlideshowModal').then(m => ({ default: m.SopSlideshowModal })));
 
 interface SopLibraryModalProps {
   workerId: string;
@@ -408,13 +409,21 @@ export const SopLibraryModal: React.FC<SopLibraryModalProps> = ({
 
       {/* ─── 5. ACTIVE SLIDESHOW READER MODAL ─── */}
       {activeReadingModule && (
-        <SopSlideshowModal
-          module={activeReadingModule}
-          isAlreadyCompleted={progressMap[activeReadingModule.id]?.isCompleted}
-          workerId={workerId}
-          onClose={() => setActiveReadingModule(null)}
-          onComplete={handleCompleteModule}
-        />
+        <React.Suspense
+          fallback={
+            <div className="fixed inset-0 z-[9999] bg-black/70 flex items-center justify-center">
+              <div className="w-7 h-7 rounded-full border-2 border-emerald-400 border-t-transparent animate-spin" />
+            </div>
+          }
+        >
+          <SopSlideshowModal
+            module={activeReadingModule}
+            isAlreadyCompleted={progressMap[activeReadingModule.id]?.isCompleted}
+            workerId={workerId}
+            onClose={() => setActiveReadingModule(null)}
+            onComplete={handleCompleteModule}
+          />
+        </React.Suspense>
       )}
     </div>,
     document.body

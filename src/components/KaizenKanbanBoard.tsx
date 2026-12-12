@@ -298,7 +298,7 @@ export function KaizenKanbanBoard({ currentUserId, isAdmin = false }: KaizenKanb
           {/* Header Card: Author, Role, Date */}
           <div className="flex justify-between items-start">
             <div className="flex items-center gap-2">
-              <img
+              <img loading="lazy" decoding="async"
                 src={item.author_avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${item.author_id}`}
                 alt="Author"
                 className="w-7 h-7 rounded-full bg-zinc-800 border border-zinc-700 object-cover"
@@ -683,7 +683,7 @@ export function KaizenKanbanBoard({ currentUserId, isAdmin = false }: KaizenKanb
                       </td>
                       <td className="p-3">
                         <div className="flex items-center gap-2 min-w-[140px]">
-                          <img
+                          <img loading="lazy" decoding="async"
                             src={item.author_avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${item.author_id}`}
                             alt="Avatar"
                             className="w-6 h-6 rounded-full bg-zinc-800 object-cover"

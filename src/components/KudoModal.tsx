@@ -284,7 +284,7 @@ export function KudoModal({ isOpen, onClose, currentWorkerId, initialWorkers }: 
                   <div className="flex items-center justify-between p-3 bg-zinc-800 border border-zinc-700 rounded-xl">
                     <div className="flex items-center gap-3">
                       <div className="w-10 h-10 rounded-full overflow-hidden bg-zinc-700 border-2 border-zinc-600">
-                        <img 
+                        <img loading="lazy" decoding="async" 
                           src={workers.find(w => w.id === selectedReceiverId)?.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${selectedReceiverId}`} 
                           alt="avatar" 
                           className="w-full h-full object-cover"
@@ -339,7 +339,7 @@ export function KudoModal({ isOpen, onClose, currentWorkerId, initialWorkers }: 
                               }`}
                             >
                               <div className="flex items-center gap-3">
-                                <img 
+                                <img loading="lazy" decoding="async" 
                                   src={w.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${w.id}`} 
                                   alt={w.name}
                                   className="w-8 h-8 rounded-full bg-zinc-700"

@@ -11,7 +11,7 @@ import {
   updateIncidentCapaAndStatus,
   exportIncidentsCSV
 } from '../../lib/supabaseService';
-import { ExecutivePDFReportGenerator } from '../../lib/pdfReportService';
+import { PaginationBar } from '../ui/PaginationBar';
 
 interface AdminIncidentPanelProps {
   showToast: (msg: string) => void;
@@ -25,6 +25,12 @@ export const AdminIncidentPanel: React.FC<AdminIncidentPanelProps> = ({ showToas
   const [incidentSearchQuery, setIncidentSearchQuery] = useState('');
   const [incidentSeverityFilter, setIncidentSeverityFilter] = useState<string>('all');
   const [incidentStatusFilter, setIncidentStatusFilter] = useState<string>('all');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+
+  useEffect(() => {
+    setPage(1);
+  }, [incidentSearchQuery, incidentSeverityFilter, incidentStatusFilter]);
 
   // Photo viewer modal
   const [viewingIncidentPhoto, setViewingIncidentPhoto] = useState<{
@@ -194,8 +200,11 @@ export const AdminIncidentPanel: React.FC<AdminIncidentPanelProps> = ({ showToas
       )}
 
       {/* Incidents List */}
-      <div className="space-y-3 max-h-[600px] overflow-y-auto custom-scrollbar pr-1">
-        {filteredIncidents.map((inc) => (
+      <div className="space-y-3">
+        {(() => {
+          const safePage = Math.min(page, Math.max(1, Math.ceil(filteredIncidents.length / pageSize)));
+          return filteredIncidents.slice((safePage - 1) * pageSize, safePage * pageSize);
+        })().map((inc) => (
           <div key={inc.id} className="p-4 rounded-xl bg-zinc-900/80 border border-zinc-800 space-y-3">
             {/* Header Row */}
             <div className="flex items-start justify-between gap-3">
@@ -294,7 +303,10 @@ export const AdminIncidentPanel: React.FC<AdminIncidentPanelProps> = ({ showToas
 
                 <button
                   type="button"
-                  onClick={() => ExecutivePDFReportGenerator.exportIncidentReportPDF(inc)}
+                  onClick={async () => {
+                    const { ExecutivePDFReportGenerator } = await import('../../lib/pdfReportService');
+                    ExecutivePDFReportGenerator.exportIncidentReportPDF(inc);
+                  }}
                   className="px-3 py-1 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 rounded-lg text-xs font-bold transition flex items-center gap-1"
                 >
                   <FileText className="w-3 h-3 text-orange-400" />
@@ -331,6 +343,18 @@ export const AdminIncidentPanel: React.FC<AdminIncidentPanelProps> = ({ showToas
           </div>
         ))}
       </div>
+      {filteredIncidents.length > 0 && (
+        <div className="rounded-xl border border-zinc-800 overflow-hidden">
+          <PaginationBar
+            currentPage={page}
+            totalItems={filteredIncidents.length}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="laporan insiden"
+          />
+        </div>
+      )}
 
       {/* ─── MODAL FOLLOW-UP CAPA ─── */}
       {selectedCapaIncident && createPortal(
@@ -482,7 +506,7 @@ export const AdminIncidentPanel: React.FC<AdminIncidentPanelProps> = ({ showToas
             </div>
 
             <div className="bg-zinc-950 p-2 rounded-xl border border-zinc-800 flex flex-col items-center justify-center min-h-[300px]">
-              <img
+              <img loading="lazy" decoding="async"
                 src={viewingIncidentPhoto.url}
                 alt="Foto Bukti Insiden K3"
                 className="max-h-[60vh] max-w-full object-contain rounded-lg shadow-2xl border border-zinc-800"

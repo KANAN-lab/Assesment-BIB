@@ -24,9 +24,9 @@ const STEPS = [
   },
   {
     icon: <Award className="w-8 h-8 text-amber-400" />,
-    title: '3. Kumpulkan Poin & Naikkan Tier',
-    desc: 'Tingkatkan skor BIB (Behavior, Integrity, Benchmark) Anda dari Novice Operational hingga Legendary Champion dan tukarkan poin dengan Reward eksklusif.',
-    badge: 'Poin & Rewards',
+    title: '3. Pahami Skor BIB & Kumpulkan Poin',
+    desc: 'Skor BIB (0–100) dihitung dari Behavior 35% (audit matriks), Integrity 30% (4 indikator disiplin & bebas sanksi K3), dan Benchmark 35% (standar peran & SOP). Kumpulkan juga Poin (PTS) untuk naik Tier & tukar Reward.',
+    badge: 'Skor BIB & Rewards',
     color: 'border-amber-500/30 bg-amber-950/30',
   },
   {

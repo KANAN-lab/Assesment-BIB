@@ -195,7 +195,7 @@ export const WorkerDigitalIdModal: React.FC<WorkerDigitalIdModalProps> = ({
             {/* Corporate Header */}
             <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
               <div className="flex items-center gap-2">
-                <img
+                <img loading="lazy" decoding="async"
                   src="https://raw.githubusercontent.com/KANAN-lab/WFG-DAM/refs/heads/main/DAM%20LOGO.ico"
                   alt="Logo PT. DAYA ANUGRAH MULYA"
                   className="w-7 h-7 object-contain rounded p-0.5 bg-zinc-900 border border-zinc-800"

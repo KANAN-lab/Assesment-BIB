@@ -47,6 +47,7 @@ import { SystemConfigService } from '../domain/SystemConfigService';
 import { SwalService } from '../domain/SwalService';
 import { getTodayWibDateString } from '../lib/dateUtils';
 import { supabase } from '../lib/supabaseClient';
+import { PaginationBar } from './ui/PaginationBar';
 
 interface Audit5sPanelProps {
   workers: WorkerProfile[];
@@ -68,6 +69,9 @@ export const Audit5sPanel: React.FC<Audit5sPanelProps> = ({
   const [search, setSearch] = useState('');
   const [divisionFilter, setDivisionFilter] = useState('all');
   const [ratingFilter, setRatingFilter] = useState('all');
+  const [historyPage, setHistoryPage] = useState(1);
+  const [zonesPage, setZonesPage] = useState(1);
+  const [tablePageSize, setTablePageSize] = useState(10);
 
   // New Audit Form State
   const [selectedZoneId, setSelectedZoneId] = useState('');
@@ -780,7 +784,7 @@ export const Audit5sPanel: React.FC<Audit5sPanelProps> = ({
               </div>
               {beforePhotoUrl && (
                 <div className="flex items-center gap-2.5 p-2 bg-zinc-950/80 border border-zinc-800 rounded-xl">
-                  <img
+                  <img loading="lazy" decoding="async"
                     src={beforePhotoUrl}
                     alt="Preview Before"
                     className="w-12 h-12 object-cover rounded-lg border border-zinc-700"
@@ -844,7 +848,7 @@ export const Audit5sPanel: React.FC<Audit5sPanelProps> = ({
               </div>
               {afterPhotoUrl && (
                 <div className="flex items-center gap-2.5 p-2 bg-zinc-950/80 border border-zinc-800 rounded-xl">
-                  <img
+                  <img loading="lazy" decoding="async"
                     src={afterPhotoUrl}
                     alt="Preview After"
                     className="w-12 h-12 object-cover rounded-lg border border-zinc-700"
@@ -918,7 +922,10 @@ export const Audit5sPanel: React.FC<Audit5sPanelProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-zinc-800/60">
-                    {records.map((rec) => {
+                    {(() => {
+                      const safePage = Math.min(historyPage, Math.max(1, Math.ceil(records.length / tablePageSize)));
+                      return records.slice((safePage - 1) * tablePageSize, safePage * tablePageSize);
+                    })().map((rec) => {
                       const rMeta = RATING_META[rec.rating];
                       return (
                         <tr key={rec.id} className="hover:bg-zinc-900/40 transition">
@@ -972,6 +979,14 @@ export const Audit5sPanel: React.FC<Audit5sPanelProps> = ({
                   </tbody>
                 </table>
               </div>
+              <PaginationBar
+                currentPage={historyPage}
+                totalItems={records.length}
+                pageSize={tablePageSize}
+                onPageChange={setHistoryPage}
+                onPageSizeChange={setTablePageSize}
+                itemLabel="sesi audit 5R"
+              />
             </div>
           )}
         </div>
@@ -1089,7 +1104,10 @@ export const Audit5sPanel: React.FC<Audit5sPanelProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-800/60">
-                  {zones.map((z) => (
+                  {(() => {
+                    const safePage = Math.min(zonesPage, Math.max(1, Math.ceil(zones.length / tablePageSize)));
+                    return zones.slice((safePage - 1) * tablePageSize, safePage * tablePageSize);
+                  })().map((z) => (
                     <tr key={z.id} className="hover:bg-zinc-900/40">
                       <td className="p-3 font-bold text-white">{z.name}</td>
                       <td className="p-3 text-zinc-400">{ZONE_TYPE_META[z.zoneType]?.label}</td>
@@ -1110,6 +1128,14 @@ export const Audit5sPanel: React.FC<Audit5sPanelProps> = ({
                 </tbody>
               </table>
             </div>
+            <PaginationBar
+              currentPage={zonesPage}
+              totalItems={zones.length}
+              pageSize={tablePageSize}
+              onPageChange={setZonesPage}
+              onPageSizeChange={setTablePageSize}
+              itemLabel="zona gudang"
+            />
           </div>
         </div>
       )}
