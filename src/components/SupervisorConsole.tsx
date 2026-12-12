@@ -16,6 +16,7 @@ import {
 import { WorkerAvatar } from './WorkerAvatar';
 import { SkeletonLoader } from './SkeletonLoader';
 import { RoleEntity } from '../domain/RoleEntity';
+import { WorkerEntity } from '../domain/WorkerEntity';
 import { ExecutivePDFReportGenerator } from '../lib/pdfReportService';
 
 // ─── Granular Lazy-Loaded Sub-Panels (Performance Optimization) ───
@@ -157,13 +158,17 @@ export const SupervisorConsole: React.FC<SupervisorConsoleProps> = ({
     );
   }, [operationalWorkers, search]);
 
-  // Team stats
-  const avgScore = operationalWorkers.length
-    ? (operationalWorkers.reduce((s, w) => s + w.bibScores.totalScore, 0) / operationalWorkers.length).toFixed(1)
-    : '0';
+  // Team stats (rata-rata BIB dihitung dari staf yang sudah ter-audit resmi agar tidak terdistorsi nilai 0 belum audit)
+  const auditedOperationalWorkers = useMemo(
+    () => operationalWorkers.filter((w) => WorkerEntity.isOfficiallyAudited(w)),
+    [operationalWorkers]
+  );
+  const avgScore = auditedOperationalWorkers.length
+    ? (auditedOperationalWorkers.reduce((s, w) => s + w.bibScores.totalScore, 0) / auditedOperationalWorkers.length).toFixed(1)
+    : '0.0';
   const totalStreak = operationalWorkers.reduce((s, w) => s + w.streakDays, 0);
-  const topPerformer = [...operationalWorkers].sort((a, b) => b.bibScores.totalScore - a.bibScores.totalScore)[0];
-  const atRisk = operationalWorkers.filter((w) => w.bibScores.totalScore < 80).length;
+  const topPerformer = [...auditedOperationalWorkers].sort((a, b) => b.bibScores.totalScore - a.bibScores.totalScore)[0] || operationalWorkers[0];
+  const atRisk = auditedOperationalWorkers.filter((w) => w.bibScores.totalScore < 80).length;
 
   const roleKey = matrixEngine.resolveRoleColumnKey(activeWorker?.role || '');
   const activeCategories = activeWorker
@@ -634,10 +639,10 @@ export const SupervisorConsole: React.FC<SupervisorConsoleProps> = ({
       {/* ─ Header stats: 4 metric tiles ─ */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="card p-4">
-          <div className="text-[10px] text-zinc-500 uppercase tracking-widest font-bold mb-2">Rata-rata Skor Tim</div>
+          <div className="text-[10px] text-zinc-500 uppercase tracking-widest font-bold mb-2">Rata-rata BIB (Ter-audit)</div>
           <div className="text-2xl font-black text-white">{avgScore}<span className="text-xs font-normal text-zinc-500 ml-1">/ 100</span></div>
           <div className="flex items-center gap-1 mt-1 text-[11px] text-emerald-400 font-semibold">
-            <TrendingUp className="w-3 h-3" /> Standar Terpenuhi
+            <TrendingUp className="w-3 h-3" /> {auditedOperationalWorkers.length} dari {operationalWorkers.length} Staf Ter-audit
           </div>
         </div>
 
@@ -807,7 +812,7 @@ export const SupervisorConsole: React.FC<SupervisorConsoleProps> = ({
               <div className="bg-zinc-950 p-2.5 rounded-xl border border-zinc-800/80">
                 <div className="text-[10px] text-zinc-500 font-bold mb-0.5">Personel Ter-audit</div>
                 <div className="text-xs font-black text-white">
-                  {operationalWorkers.filter(w => w.bibScores.totalScore > 0).length} <span className="text-[10px] font-normal text-zinc-500">/ {operationalWorkers.length} Operational</span>
+                  {auditedOperationalWorkers.length} <span className="text-[10px] font-normal text-zinc-500">/ {operationalWorkers.length} Operational</span>
                 </div>
               </div>
 
@@ -853,7 +858,9 @@ export const SupervisorConsole: React.FC<SupervisorConsoleProps> = ({
                   <div className={`text-3xl font-black ${getScoreColor(activeWorker.bibScores.totalScore)}`}>
                     {activeWorker.bibScores.totalScore.toFixed(1)}
                   </div>
-                  <div className="text-[10px] text-zinc-500">/ 100</div>
+                  <div className="text-[10px] text-zinc-400 font-mono mt-0.5">
+                    B:{(activeWorker.bibScores.behavior ?? 0).toFixed(0)} · I:{(activeWorker.bibScores.integrity ?? 0).toFixed(0)} · Bn:{(activeWorker.bibScores.benchmark ?? 0).toFixed(0)}
+                  </div>
                 </div>
               </div>
             </div>

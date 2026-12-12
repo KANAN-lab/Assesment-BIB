@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { WorkerProfile } from '../types/assessment';
 import { RoleEntity } from '../domain/RoleEntity';
+import { WorkerEntity } from '../domain/WorkerEntity';
 import { WorkerAvatar } from './WorkerAvatar';
 import { SystemConfigService } from '../domain/SystemConfigService';
 
@@ -77,9 +78,10 @@ export const HrConsole: React.FC<HrConsoleProps> = ({
   }, [operationalWorkers]);
 
   const avgBibScore = useMemo(() => {
-    if (!operationalWorkers.length) return '0.0';
-    const sum = operationalWorkers.reduce((acc, w) => acc + (w.bibScores?.totalScore || 0), 0);
-    return (sum / operationalWorkers.length).toFixed(1);
+    const audited = operationalWorkers.filter((w) => WorkerEntity.isOfficiallyAudited(w));
+    if (!audited.length) return '0.0';
+    const sum = audited.reduce((acc, w) => acc + (w.bibScores?.totalScore || 0), 0);
+    return (sum / audited.length).toFixed(1);
   }, [operationalWorkers]);
 
   return (

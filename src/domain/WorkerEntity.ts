@@ -34,6 +34,16 @@ export class WorkerEntity {
     return Math.round(weighted * 10) / 10;
   }
 
+  // Kriteria tunggal "Sudah Audit Matriks Resmi" (bukan sekadar baca 1 SOP Benchmark 2.5)
+  public static isOfficiallyAudited(
+    worker: Pick<WorkerProfile, 'bibScores' | 'competencyAuditScores'>
+  ): boolean {
+    return (
+      (worker.bibScores?.behavior ?? 0) > 0 ||
+      Boolean(worker.competencyAuditScores && Object.keys(worker.competencyAuditScores).length > 0)
+    );
+  }
+
   public static determineGrade(bibTotalScore: number): 'A+' | 'A' | 'B' | 'C' {
     if (bibTotalScore >= 90) return 'A+';
     if (bibTotalScore >= 80) return 'A';

@@ -268,15 +268,63 @@ export const PUBLIC_WORKER_FIELDS = [
 
 export async function fetchAllWorkers(): Promise<WorkerProfile[]> {
   try {
-    const { data, error } = await supabase
-      .from('workers')
-      .select(PUBLIC_WORKER_FIELDS)
-      .order('bib_total_score', { ascending: false });
-    if (error) {
-      console.warn('[fetchAllWorkers] Supabase error/unseeded table:', error.message);
+    const fetchAllCompetencyScores = async (): Promise<
+      { worker_id: string; competency_id: string; score: number }[]
+    > => {
+      // Paginasi eksplisit agar aman melewati batas default 1.000 baris PostgREST saat >=30 staf ter-audit
+      const PAGE_SIZE = 1000;
+      const MAX_PAGES = 10;
+      const rows: { worker_id: string; competency_id: string; score: number }[] = [];
+
+      for (let page = 0; page < MAX_PAGES; page++) {
+        const from = page * PAGE_SIZE;
+        const { data, error } = await supabase
+          .from('worker_competency_scores')
+          .select('worker_id, competency_id, score')
+          .order('worker_id', { ascending: true })
+          .order('competency_id', { ascending: true })
+          .range(from, from + PAGE_SIZE - 1);
+
+        if (error || !Array.isArray(data) || data.length === 0) break;
+        rows.push(...(data as { worker_id: string; competency_id: string; score: number }[]));
+        if (data.length < PAGE_SIZE) break;
+      }
+      return rows;
+    };
+
+    const [workersRes, scoreRows] = await Promise.all([
+      supabase
+        .from('workers')
+        .select(PUBLIC_WORKER_FIELDS)
+        .order('bib_total_score', { ascending: false }),
+      fetchAllCompetencyScores(),
+    ]);
+
+    if (workersRes.error) {
+      console.warn('[fetchAllWorkers] Supabase error/unseeded table:', workersRes.error.message);
       return [rowToWorkerProfile(FALLBACK_SYSADMIN_ROW)];
     }
-    return (data as unknown as WorkerRow[]).map(rowToWorkerProfile);
+
+    // Peta skor audit item asli per pekerja agar Supervisor, HR, & Gap Analysis 100% sinkron dengan tampilan Pegawai
+    const scoresByWorker = new Map<string, Record<string, number>>();
+    for (const row of scoreRows) {
+      if (!row.worker_id || !row.competency_id) continue;
+      let map = scoresByWorker.get(row.worker_id);
+      if (!map) {
+        map = {};
+        scoresByWorker.set(row.worker_id, map);
+      }
+      map[row.competency_id] = Number(row.score);
+    }
+
+    return (workersRes.data as unknown as WorkerRow[]).map((row) => {
+      const profile = rowToWorkerProfile(row);
+      const workerScores = scoresByWorker.get(profile.id);
+      if (workerScores && Object.keys(workerScores).length > 0) {
+        profile.competencyAuditScores = workerScores;
+      }
+      return profile;
+    });
   } catch {
     return [rowToWorkerProfile(FALLBACK_SYSADMIN_ROW)];
   }
@@ -864,7 +912,7 @@ export async function updateRedemptionStatus(
         action: 'reward_redeemed',
         detail: `Status Reward "${record.item_title}" diperbarui ke "${newStatus}" oleh ${validAdminId}`,
       });
-    } catch {}
+    } catch { }
   }
 }
 
@@ -1558,7 +1606,9 @@ export async function saveWorkerCompetencyScores(
   workerId: string,
   scores: Record<string, number>,
   calculatedBibBehavior: number,
-  calculatedBibBenchmark: number
+  calculatedBibBenchmark: number,
+  calculatedBibIntegrity?: number,
+  integrityDetail?: string
 ): Promise<void> {
   const rows = Object.entries(scores).map(([competencyId, score]) => ({
     worker_id: workerId,
@@ -1574,22 +1624,45 @@ export async function saveWorkerCompetencyScores(
     if (error) throw error;
   }
 
-  // Update worker's BIB behavior and benchmark scores in workers table
+  // Update worker's BIB behavior, integrity, benchmark, and total scores in workers table
   const { data: currentWorker, error: fetchErr } = await supabase
     .from('workers')
-    .select('bib_integrity')
+    .select('name, bib_integrity')
     .eq('id', workerId)
     .single();
 
   if (!fetchErr && currentWorker) {
-    const integrity = Number(currentWorker.bib_integrity);
-    const newTotal = Number((calculatedBibBehavior * 0.35 + integrity * 0.30 + calculatedBibBenchmark * 0.35).toFixed(2));
+    const integrity =
+      typeof calculatedBibIntegrity === 'number' && !isNaN(calculatedBibIntegrity)
+        ? Math.max(0, Math.min(100, Math.round(calculatedBibIntegrity)))
+        : Number(currentWorker.bib_integrity) || 100;
+    const newTotal = Number(
+      (calculatedBibBehavior * 0.35 + integrity * 0.30 + calculatedBibBenchmark * 0.35).toFixed(2)
+    );
 
-    await supabase.from('workers').update({
-      bib_behavior: calculatedBibBehavior,
-      bib_benchmark: calculatedBibBenchmark,
-      bib_total_score: newTotal,
-    }).eq('id', workerId);
+    const { error: updateErr } = await supabase
+      .from('workers')
+      .update({
+        bib_behavior: calculatedBibBehavior,
+        bib_integrity: integrity,
+        bib_benchmark: calculatedBibBenchmark,
+        bib_total_score: newTotal,
+      })
+      .eq('id', workerId);
+    if (updateErr) throw updateErr;
+
+    // Jejak audit resmi (termasuk rincian 4 indikator integritas universal jika tersedia)
+    try {
+      const detailText = integrityDetail
+        ? `Audit Matriks BIB: B=${calculatedBibBehavior}, I=${integrity}, Bn=${calculatedBibBenchmark} → Total ${newTotal} (${integrityDetail})`
+        : `Audit Matriks BIB: B=${calculatedBibBehavior}, I=${integrity}, Bn=${calculatedBibBenchmark} → Total ${newTotal}`;
+      await supabase.from('activity_log').insert({
+        worker_id: workerId,
+        worker_name: currentWorker.name || 'Pekerja',
+        action: 'supervisor_audit',
+        detail: detailText,
+      });
+    } catch { }
   }
 }
 
@@ -1745,7 +1818,7 @@ function getLocalAnnouncements(): Announcement[] {
 function writeLocalAnnouncementsCache(items: Announcement[]): void {
   try {
     localStorage.setItem(ANNOUNCEMENT_STORAGE_KEY, JSON.stringify(items));
-  } catch {}
+  } catch { }
 }
 
 // Hanya dipanggil saat terjadi mutasi data nyata oleh pengguna (create, toggle, delete)
@@ -1753,7 +1826,7 @@ function notifyAnnouncementUpdated(): void {
   try {
     window.dispatchEvent(new CustomEvent('gappy_announcement_updated'));
     announcementBroadcast?.postMessage({ type: 'gappy_announcement_updated' });
-  } catch {}
+  } catch { }
 }
 
 export async function fetchAnnouncements(activeOnly = true): Promise<Announcement[]> {
@@ -1964,10 +2037,10 @@ export async function checkAndAwardBadges(
     if (existingIds.has(badge.id)) continue;
     let eligible = false;
     switch (badge.condition) {
-      case 'streak_days':       eligible = worker.streakDays >= badge.threshold; break;
-      case 'total_points':     eligible = worker.totalPoints >= badge.threshold; break;
-      case 'bib_score':        eligible = worker.bibScores.totalScore >= badge.threshold; break;
-      case 'quiz_count':       eligible = (extra.quizCount ?? 0) >= badge.threshold; break;
+      case 'streak_days': eligible = worker.streakDays >= badge.threshold; break;
+      case 'total_points': eligible = worker.totalPoints >= badge.threshold; break;
+      case 'bib_score': eligible = worker.bibScores.totalScore >= badge.threshold; break;
+      case 'quiz_count': eligible = (extra.quizCount ?? 0) >= badge.threshold; break;
       case 'checklist_streak': eligible = (extra.checklistStreak ?? 0) >= badge.threshold; break;
       case 'kudo_safety_count': {
         try {
@@ -1977,7 +2050,7 @@ export async function checkAndAwardBadges(
             .eq('receiver_id', worker.id)
             .eq('category', 'Kerja Aman');
           eligible = (count ?? 0) >= badge.threshold;
-        } catch {}
+        } catch { }
         break;
       }
       case 'kudo_div_count': {
@@ -1993,7 +2066,7 @@ export async function checkAndAwardBadges(
             }
           }
           eligible = divSet.size >= badge.threshold;
-        } catch {}
+        } catch { }
         break;
       }
       case 'kudo_sent_count': {
@@ -2003,7 +2076,7 @@ export async function checkAndAwardBadges(
             .select('*', { count: 'exact', head: true })
             .eq('sender_id', worker.id);
           eligible = (count ?? 0) >= badge.threshold;
-        } catch {}
+        } catch { }
         break;
       }
     }
@@ -2476,7 +2549,7 @@ export async function checkLoginRateLimit(identifier: string): Promise<void> {
 }
 
 export async function logLoginAttempt(identifier: string, success: boolean): Promise<void> {
-  await supabase.from('login_attempts').insert({ identifier, success }).then(() => {});
+  await supabase.from('login_attempts').insert({ identifier, success }).then(() => { });
 }
 
 // ─── Activity Log ─────────────────────────────────────────────────────────────
@@ -2492,7 +2565,7 @@ export async function logActivity(
     worker_name: workerName,
     action,
     detail: detail ?? null,
-  }).then(() => {});
+  }).then(() => { });
 }
 
 export async function fetchActivityLog(limit = 50): Promise<ActivityLog[]> {
@@ -2542,7 +2615,10 @@ export function computeDivisionStats(workers: WorkerProfile[]): DivisionStat[] {
   }
   return Array.from(divMap.entries()).map(([division, wks]) => {
     const count = wks.length;
-    const avgBib = count ? wks.reduce((s, w) => s + w.bibScores.totalScore, 0) / count : 0;
+    const auditedWks = wks.filter((w) => WorkerEntity.isOfficiallyAudited(w));
+    const avgBib = auditedWks.length
+      ? auditedWks.reduce((s, w) => s + w.bibScores.totalScore, 0) / auditedWks.length
+      : 0;
     const avgPts = count ? wks.reduce((s, w) => s + w.totalPoints, 0) / count : 0;
     const tierDist: Record<string, number> = {};
     for (const w of wks) tierDist[w.tier] = (tierDist[w.tier] ?? 0) + 1;
@@ -2679,12 +2755,12 @@ export async function createBadge(data: Omit<Badge, 'id'>): Promise<Badge> {
 
 export async function updateBadge(badgeId: string, data: Partial<Omit<Badge, 'id'>>): Promise<Badge> {
   const payload: Record<string, any> = {};
-  if (data.name        !== undefined) payload.name        = data.name;
+  if (data.name !== undefined) payload.name = data.name;
   if (data.description !== undefined) payload.description = data.description;
-  if (data.icon        !== undefined) payload.icon        = data.icon;
-  if (data.color       !== undefined) payload.color       = data.color;
-  if (data.condition   !== undefined) payload.condition   = data.condition;
-  if (data.threshold   !== undefined) payload.threshold   = data.threshold;
+  if (data.icon !== undefined) payload.icon = data.icon;
+  if (data.color !== undefined) payload.color = data.color;
+  if (data.condition !== undefined) payload.condition = data.condition;
+  if (data.threshold !== undefined) payload.threshold = data.threshold;
 
   const { data: row, error } = await supabase
     .from('badges')
@@ -2753,12 +2829,12 @@ export async function updateQuizQuestion(
   payload: Partial<Omit<QuizQuestion, 'id'>>
 ): Promise<QuizQuestion> {
   const updatePayload: Record<string, any> = {};
-  if (payload.question            !== undefined) updatePayload.question             = payload.question;
-  if (payload.options             !== undefined) updatePayload.options              = payload.options;
-  if (payload.correctAnswerIndex  !== undefined) updatePayload.correct_answer_index = payload.correctAnswerIndex;
-  if (payload.explanation         !== undefined) updatePayload.explanation          = payload.explanation;
-  if (payload.pointsReward        !== undefined) updatePayload.points_reward        = payload.pointsReward;
-  if (payload.category            !== undefined) updatePayload.category             = payload.category;
+  if (payload.question !== undefined) updatePayload.question = payload.question;
+  if (payload.options !== undefined) updatePayload.options = payload.options;
+  if (payload.correctAnswerIndex !== undefined) updatePayload.correct_answer_index = payload.correctAnswerIndex;
+  if (payload.explanation !== undefined) updatePayload.explanation = payload.explanation;
+  if (payload.pointsReward !== undefined) updatePayload.points_reward = payload.pointsReward;
+  if (payload.category !== undefined) updatePayload.category = payload.category;
 
   const { data, error } = await supabase
     .from('quiz_questions')
@@ -2961,7 +3037,7 @@ export async function createAdministrator(
     'System Administrator',
     'admin_created',
     `Administrator baru didaftarkan: ${cleanName} (${cleanEmpId}) oleh ${creatorAdminId}`
-  ).catch(() => {});
+  ).catch(() => { });
 
   return rowToWorkerProfile(insertPayload as WorkerRow);
 }
@@ -3076,7 +3152,7 @@ export async function createWorkerProfile(input: CreateWorkerProfileInput): Prom
     input.role,
     'profile_update',
     `Staf baru didaftarkan: ${cleanName} (${cleanEmpId}) sebagai ${input.role} (${input.division}) oleh ${creator}`
-  ).catch(() => {});
+  ).catch(() => { });
 
   return rowToWorkerProfile(insertPayload as WorkerRow);
 }
@@ -3118,7 +3194,7 @@ export async function resetAdminPassword(
     'System Administrator',
     'password_reset',
     `Password administrator ${targetWorker.name} (${targetWorker.employee_id}) di-reset oleh ${actionByAdminId}`
-  ).catch(() => {});
+  ).catch(() => { });
 }
 
 export async function toggleAdminStatus(
@@ -3161,7 +3237,7 @@ export async function toggleAdminStatus(
     'System Administrator',
     'admin_status_toggled',
     `Status akun ${targetWorker.name} (${targetWorker.employee_id}) diubah menjadi "${newStatus}" oleh ${actionByAdminId}`
-  ).catch(() => {});
+  ).catch(() => { });
 }
 
 export async function promoteWorkerToAdmin(
@@ -3201,7 +3277,7 @@ export async function promoteWorkerToAdmin(
     'System Administrator',
     'role_mutated',
     `User ${targetWorker.name} (${targetWorker.employee_id}) dipromosikan menjadi System Administrator (${reason}) oleh ${actionByAdminId}`
-  ).catch(() => {});
+  ).catch(() => { });
 
   return rowToWorkerProfile(updated as WorkerRow);
 }
@@ -3277,7 +3353,7 @@ export async function deductWorkerPoints(
         .eq('id', worker.id);
 
       // Snapshot riwayat tren skor
-      await insertScoreHistory(worker.id, Number(worker.bib_total_score || 0), newTotalPoints).catch(() => {});
+      await insertScoreHistory(worker.id, Number(worker.bib_total_score || 0), newTotalPoints).catch(() => { });
 
       // Dispatch event realtime ke React memory
       if (typeof window !== 'undefined') {
@@ -3357,7 +3433,7 @@ export async function refundWorkerPoints(
       // Cek apakah bulan saat redemption dibuat sama dengan bulan berjalan
       const isSameMonth = redemptionCreatedAt
         ? new Date(redemptionCreatedAt).getMonth() === new Date().getMonth() &&
-          new Date(redemptionCreatedAt).getFullYear() === new Date().getFullYear()
+        new Date(redemptionCreatedAt).getFullYear() === new Date().getFullYear()
         : true;
 
       let refundOp = 0;
@@ -3408,7 +3484,7 @@ export async function refundWorkerPoints(
       }
 
       // Snapshot riwayat tren skor
-      await insertScoreHistory(worker.id, Number(worker.bib_total_score || 0), newTotalPoints).catch(() => {});
+      await insertScoreHistory(worker.id, Number(worker.bib_total_score || 0), newTotalPoints).catch(() => { });
 
       // Catat ke activity_log agar tercatat di audit trail & Buku Kas Poin
       const logDetail = reason
@@ -3420,7 +3496,7 @@ export async function refundWorkerPoints(
         worker.name,
         'points_refunded',
         logDetail
-      ).catch(() => {});
+      ).catch(() => { });
 
       // Dispatch event realtime ke React memory
       if (typeof window !== 'undefined') {
@@ -3584,13 +3660,13 @@ export async function processMonthlyPointsExpiry(
       })
       .eq('id', worker.id);
 
-    await insertScoreHistory(worker.id, Number(worker.bib_total_score || 0), newTotalPoints).catch(() => {});
+    await insertScoreHistory(worker.id, Number(worker.bib_total_score || 0), newTotalPoints).catch(() => { });
 
     const auditDetail =
       reason ||
       `Siklus Expired Poin Bulanan: -${actualDeduction} PTS Operasional (Evaluasi Liabilitas Stok). Saldo Prestasi (${currentPr} PTS) dan Tier ${worker.tier || 'Novice'} tetap dipertahankan.`;
 
-    await logActivity(worker.id, worker.name, 'points_expired', auditDetail).catch(() => {});
+    await logActivity(worker.id, worker.name, 'points_expired', auditDetail).catch(() => { });
 
     window.dispatchEvent(
       new CustomEvent('gappy_points_awarded', {
@@ -3659,7 +3735,7 @@ export async function processMonthlyOperationalPointsReset(
         w.name,
         'points_expired',
         `Siklus Bulanan (${executedBy}): ${expPts} PTS Operasional hangus. Saldo Prestasi (${prestigePts} PTS) tetap aman.`
-      ).catch(() => {});
+      ).catch(() => { });
     }
 
     return { affectedWorkers: workersWithPoints.length, totalExpired };
@@ -3747,7 +3823,7 @@ export async function offboardWorker(
     targetWorker.name,
     'worker_offboarded',
     detail
-  ).catch(() => {});
+  ).catch(() => { });
 
   return {
     success: true,
@@ -3791,7 +3867,7 @@ export async function reactivateWorker(
     targetWorker.name,
     'worker_reactivated',
     `Re-aktivasi Akun Pekerja: ${targetWorker.name} (${targetWorker.employee_id}) kembali aktif oleh ${adminWorkerName}`
-  ).catch(() => {});
+  ).catch(() => { });
 }
 
 

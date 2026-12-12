@@ -19,6 +19,7 @@ import {
 import { WorkerProfile } from '../types/assessment';
 import { matrixEngine } from '../domain/CompetencyMatrixEngine';
 import { RoleEntity } from '../domain/RoleEntity';
+import { WorkerEntity } from '../domain/WorkerEntity';
 import { TrainingAssignmentService, TrainingAssignmentResult } from '../domain/TrainingAssignmentService';
 import { SwalService } from '../domain/SwalService';
 
@@ -75,11 +76,22 @@ export const CompetencyGapAnalysisModal: React.FC<CompetencyGapAnalysisModalProp
     return opWorkers.filter((w) => w.division === selectedDiv);
   }, [opWorkers, selectedDiv]);
 
-  // Aggregate Category Gap Data across filtered workers
+  // Hanya hitung gap dari staf yang sudah ter-audit resmi agar staf 0.0 (belum audit) tidak memicu alert Re-Training palsu
+  const auditedFilteredWorkers = useMemo(() => {
+    const audited = filteredWorkers.filter((w) => WorkerEntity.isOfficiallyAudited(w));
+    return audited.length > 0 ? audited : filteredWorkers;
+  }, [filteredWorkers]);
+
+  const auditedCount = useMemo(
+    () => filteredWorkers.filter((w) => WorkerEntity.isOfficiallyAudited(w)).length,
+    [filteredWorkers]
+  );
+
+  // Aggregate Category Gap Data across audited workers
   const gapData = useMemo(() => {
     const catScores: Record<string, { auditedSum: number; maxSum: number; count: number }> = {};
 
-    for (const w of filteredWorkers) {
+    for (const w of auditedFilteredWorkers) {
       const summaries = matrixEngine.calculateCategorySummaries(
         w.role,
         w.competencyAuditScores || {},
@@ -112,7 +124,7 @@ export const CompetencyGapAnalysisModal: React.FC<CompetencyGapAnalysisModalProp
         needTraining: gapPct >= 25,
       };
     }).sort((a, b) => b.gapPct - a.gapPct);
-  }, [filteredWorkers]);
+  }, [auditedFilteredWorkers]);
 
   React.useEffect(() => {
     if (isOpen) {
@@ -227,7 +239,9 @@ export const CompetencyGapAnalysisModal: React.FC<CompetencyGapAnalysisModalProp
           <div className="card p-4 space-y-3">
             <div className="flex items-center justify-between text-xs font-bold text-white">
               <span>Grafik Perbandingan Ketercapaian Kompetensi (%)</span>
-              <span className="text-zinc-400 font-normal">Target Required: 100%</span>
+              <span className="text-zinc-400 font-normal">
+                Basis: {auditedCount}/{filteredWorkers.length} staf ter-audit · Target: 100%
+              </span>
             </div>
 
             <div className="h-64 w-full">

@@ -1445,6 +1445,42 @@
   - [x] **AC3**: Modal pratinjau Bukti TTD menampilkan identitas penerima, waktu WIB, lencana sumber arsip, serta tautan buka langsung ke Google Drive, sembari tetap kompatibel dengan bukti lokal lama.
 - [x] **Affected Files**: `src/components/admin/AdminRewardCatalogPanel.tsx`.
 
+---
+
+## Phase 42: Universal BIB Integrity Rubric, Pegawai-Pengawas Score Sync & Executive PDF Accuracy
+
+### Task 42.1: Unifikasi Data Audit Matriks Asli Lintas Konsol (`Single Source of Truth`)
+- [x] **Objective**: Menghilangkan perbedaan tampilan skor kompetensi antara Dashboard Pegawai (nilai asli `worker_competency_scores`) dan Supervisor Console / Gap Analysis (yang sebelumnya jatuh ke estimasi fallback `bibScore / 100`).
+- [x] **Acceptance Criteria**:
+  - [x] **AC1**: `fetchAllWorkers()` memuat `worker_competency_scores` secara paralel dan menempelkan `competencyAuditScores` asli ke setiap `WorkerProfile`.
+  - [x] **AC2**: Radar Kompetensi, kartu kategori, daftar item di `SupervisorConsole`, dan kalkulasi gap di `CompetencyGapAnalysisModal` menampilkan skor item audit asli 100% identik dengan tampilan Pegawai.
+  - [x] **AC3**: State buka modal audit di `App.tsx` diisolasi (`auditModalInitialScores`) dan menunggu `fetchWorkerCompetencyScores(worker.id)` selesai sebelum mount `CompetencyAuditModal` agar tidak pernah menampilkan skor staf sebelumnya.
+- [x] **Affected Files**: `src/lib/supabaseService.ts`, `src/App.tsx`, `src/components/SupervisorConsole.tsx`.
+
+### Task 42.2: Rubrik Integritas Universal 4-Indikator, Demerit Sanksi Aktif & Fix BIB 100.0
+- [x] **Objective**: Memberikan penilaian pilar **Integrity (bobot 30% BIB)** yang adil untuk seluruh 9 role (Admin WFG/WRM/WSP/Timbangan/Ekspedisi, Checker, PIC Area, Operator MHE), terstandar antar pengawas, dan memungkinkan nilai sempurna `100.0`.
+- [x] **Acceptance Criteria**:
+  - [x] **AC1**: Modal Audit Matriks (`CompetencyAuditModal.tsx`) menyediakan strip **Integritas Universal (30%)** dengan 4 indikator skala 1–5 (*Kejujuran Data & Laporan*, *Disiplin Waktu & Shift*, *Kepatuhan SOP Tanpa Diawasi*, *Tanggung Jawab & Serah Terima*), default `5/5`, serta potongan otomatis dari sanksi aktif (`disciplinary_actions` berstatus `active`/`in_retraining`).
+  - [x] **AC2**: Rumus `Benchmark` mencapai `100` saat pencapaian matriks `100%` (menyerap fix dari `origin/fix/bib-nilai-100`), disertai **Proyeksi Skor BIB Final (`B · I · Bn`)** secara live sebelum simpan dan penyimpanan auto-save draft lokal.
+  - [x] **AC3**: `saveWorkerCompetencyScores()` menyimpan keempat pilar (`bib_behavior`, `bib_integrity`, `bib_benchmark`, `bib_total_score`) dan mencatat rincian 4 indikator ke `activity_log` tanpa mengubah struktur tabel database live.
+- [x] **Affected Files**: `src/components/CompetencyAuditModal.tsx`, `src/lib/supabaseService.ts`, `src/App.tsx`.
+
+### Task 42.3: Akurasi Kriteria "Ter-audit Resmi" di PDF & Supervisor Console + Skrip Rekonsiliasi Live
+- [x] **Objective**: Mencegah staf yang baru menyelesaikan 1 modul SOP (`Behavior = 0, Benchmark = 2.5`) terhitung sebagai *"Ter-audit Resmi"* dan menyediakan jalur aman untuk menghitung ulang skor staf live yang sudah diaudit.
+- [x] **Acceptance Criteria**:
+  - [x] **AC1**: `ExecutivePDFReportGenerator` dan `SupervisorConsole` menggunakan kriteria `bib_behavior > 0 || Object.keys(competencyAuditScores).length > 0` untuk status *"Ter-audit Resmi"* dan rata-rata skor tim ter-audit.
+  - [x] **AC2**: Tersedia skrip SQL aman [`sql/reconcile_bib_integrity_live.sql`](sql/reconcile_bib_integrity_live.sql) lengkap dengan `SELECT` preview read-only dan transaksi `BEGIN; ... COMMIT;` untuk merekonsiliasi skor staf live yang sudah ter-audit.
+- [x] **Affected Files**: `src/lib/pdfReportService.ts`, `src/components/SupervisorConsole.tsx`, `sql/reconcile_bib_integrity_live.sql`.
+
+### Task 42.4: Audit Regresi Lintas Modul (PostgREST Pagination, Live Sync 30s, & Konsistensi KPI Global)
+- [x] **Objective**: Menutup seluruh potensi regresi pasca-update BIB Integrity di seluruh konsol (Supervisor, HR, Admin Analytics, Executive Report, Gap Analysis, dan background polling).
+- [x] **Acceptance Criteria**:
+  - [x] **AC1**: `fetchAllWorkers()` memaginasi `worker_competency_scores` per 1.000 baris dengan urutan deterministik agar aman saat >=30 staf aktif ter-audit (~1.190+ baris).
+  - [x] **AC2**: Background polling 30 detik di `App.tsx` mendeteksi perubahan `bibScores`, `competencyAuditScores`, dan `leaderboard.totalScore` (serta menyinkronkan `matrixInitialScores` pegawai yang sedang login).
+  - [x] **AC3**: Kriteria tunggal `WorkerEntity.isOfficiallyAudited()` dipakai seragam di `SupervisorConsole`, `HrConsole`, `AdminAnalytics`, `ExecutiveReportPanel`, `CompetencyGapAnalysisModal`, `pdfReportService`, dan `computeDivisionStats()`.
+  - [x] **AC4**: `CompetencyAuditModal` menyediakan tombol 1-klik *"Terapkan Saran Sistem"* saat ada sanksi aktif, sanitasi nilai draft `1..5`, dan indikator draft aman untuk perubahan rubrik integritas saja.
+- [x] **Affected Files**: `src/domain/WorkerEntity.ts`, `src/lib/supabaseService.ts`, `src/App.tsx`, `src/components/CompetencyAuditModal.tsx`, `src/components/CompetencyGapAnalysisModal.tsx`, `src/components/SupervisorConsole.tsx`, `src/components/HrConsole.tsx`, `src/components/ExecutiveReportPanel.tsx`, `src/components/AdminAnalytics.tsx`, `src/lib/pdfReportService.ts`.
+
 
 
 

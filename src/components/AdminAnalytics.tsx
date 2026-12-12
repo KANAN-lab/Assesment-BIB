@@ -8,6 +8,7 @@ import type { WorkerProfile, DivisionStat } from '../types/assessment';
 import { SystemConfigService } from '../domain/SystemConfigService';
 import { computeDivisionStats } from '../lib/supabaseService';
 import { RoleEntity } from '../domain/RoleEntity';
+import { WorkerEntity } from '../domain/WorkerEntity';
 
 interface AdminAnalyticsProps {
   workers: WorkerProfile[];
@@ -43,10 +44,14 @@ export const AdminAnalytics: React.FC<AdminAnalyticsProps> = ({ workers }) => {
 
   const stats = useMemo<DivisionStat[]>(() => computeDivisionStats(operationalWorkers), [operationalWorkers]);
 
-  // Summary stats
+  // Summary stats (rata-rata BIB hanya dari staf ter-audit resmi)
   const totalWorkers = operationalWorkers.length;
-  const avgBib = totalWorkers
-    ? Math.round((operationalWorkers.reduce((s, w) => s + w.bibScores.totalScore, 0) / totalWorkers) * 10) / 10
+  const auditedWorkers = useMemo(
+    () => operationalWorkers.filter((w) => WorkerEntity.isOfficiallyAudited(w)),
+    [operationalWorkers]
+  );
+  const avgBib = auditedWorkers.length
+    ? Math.round((auditedWorkers.reduce((s, w) => s + w.bibScores.totalScore, 0) / auditedWorkers.length) * 10) / 10
     : 0;
   const quizToday = operationalWorkers.filter((w) => w.dailyQuizCompleted).length;
   const quizRate = totalWorkers ? Math.round((quizToday / totalWorkers) * 100) : 0;
@@ -84,7 +89,7 @@ export const AdminAnalytics: React.FC<AdminAnalyticsProps> = ({ workers }) => {
         <StatCard
           label="Rata-rata BIB"
           value={avgBib}
-          sub="dari skala 100"
+          sub={`${auditedWorkers.length}/${totalWorkers} staf ter-audit`}
           icon={<TrendingUp className="w-4 h-4 text-emerald-400" />}
           color="border-emerald-500"
         />

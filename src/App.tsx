@@ -158,9 +158,10 @@ export const App: React.FC = () => {
   const [showChecklistModal, setShowChecklistModal] = useState(false);
   const [showProfilePicModal, setShowProfilePicModal] = useState(false);
 
-  // ── Competency Matrix Audit state ──
+  // ── Competency Matrix Audit state (terisolasi dari radar pekerja yang sedang login) ──
   const [matrixAuditWorker, setMatrixAuditWorker] = useState<WorkerProfile | null>(null);
   const [matrixInitialScores, setMatrixInitialScores] = useState<Record<string, number>>({});
+  const [auditModalInitialScores, setAuditModalInitialScores] = useState<Record<string, number>>({});
 
   // ── Auto-Clean Bloated Base64 Storage on Boot ──
   useEffect(() => {
@@ -492,7 +493,11 @@ export const App: React.FC = () => {
               prev.name !== updatedWorker.name ||
               prev.avatar !== updatedWorker.avatar ||
               prev.role !== updatedWorker.role ||
-              prev.status !== updatedWorker.status
+              prev.status !== updatedWorker.status ||
+              prev.bibScores.behavior !== updatedWorker.bibScores.behavior ||
+              prev.bibScores.integrity !== updatedWorker.bibScores.integrity ||
+              prev.bibScores.benchmark !== updatedWorker.bibScores.benchmark ||
+              prev.bibScores.totalScore !== updatedWorker.bibScores.totalScore
             ) {
               AuthSessionService.saveCachedWorker(updatedWorker);
               return updatedWorker;
@@ -501,7 +506,20 @@ export const App: React.FC = () => {
           });
         }
 
-        // Cek kesamaan allWorkers sebelum update state agar tidak memicu re-render cascade
+        // Cek kesamaan allWorkers (termasuk skor BIB & skor audit matriks) agar audit dari perangkat lain tersinkron otomatis
+        const isAuditMapEqual = (
+          a?: Record<string, number>,
+          b?: Record<string, number>
+        ): boolean => {
+          const keysA = a ? Object.keys(a) : [];
+          const keysB = b ? Object.keys(b) : [];
+          if (keysA.length !== keysB.length) return false;
+          for (const k of keysA) {
+            if (a![k] !== b![k]) return false;
+          }
+          return true;
+        };
+
         if (updatedWorkers.length > 0) {
           setAllWorkers((prev) => {
             if (
@@ -514,7 +532,12 @@ export const App: React.FC = () => {
                   w.totalPoints === u.totalPoints &&
                   w.status === u.status &&
                   w.name === u.name &&
-                  w.tier === u.tier
+                  w.tier === u.tier &&
+                  w.bibScores.behavior === u.bibScores.behavior &&
+                  w.bibScores.integrity === u.bibScores.integrity &&
+                  w.bibScores.benchmark === u.bibScores.benchmark &&
+                  w.bibScores.totalScore === u.bibScores.totalScore &&
+                  isAuditMapEqual(w.competencyAuditScores, u.competencyAuditScores)
                 );
               })
             ) {
@@ -522,16 +545,32 @@ export const App: React.FC = () => {
             }
             return updatedWorkers;
           });
+
+          // Sinkronkan juga Radar Kompetensi pegawai yang sedang login jika Supervisor baru saja menyimpannya
+          const updatedSelf = updatedWorkers.find((w) => w.id === currentWorker.id);
+          if (updatedSelf?.competencyAuditScores) {
+            setMatrixInitialScores((prev) =>
+              isAuditMapEqual(prev, updatedSelf.competencyAuditScores)
+                ? prev
+                : updatedSelf.competencyAuditScores!
+            );
+          }
         }
 
-        // Cek kesamaan leaderboard sebelum update state
+        // Cek kesamaan leaderboard sebelum update state (termasuk totalScore BIB)
         if (updatedLb.length > 0) {
           setLeaderboard((prev) => {
             if (
               prev.length === updatedLb.length &&
               prev.every((item, i) => {
                 const u = updatedLb[i];
-                return u && item.workerId === u.workerId && item.totalPoints === u.totalPoints && item.rank === u.rank;
+                return (
+                  u &&
+                  item.workerId === u.workerId &&
+                  item.totalPoints === u.totalPoints &&
+                  item.rank === u.rank &&
+                  item.totalScore === u.totalScore
+                );
               })
             ) {
               return prev; // data identik, pertahankan referensi state lama
@@ -1053,18 +1092,22 @@ export const App: React.FC = () => {
     }
   };
 
-  // Open Matrix Audit modal
+  // Open Matrix Audit modal — muat skor asli pekerja target TERLEBIH DAHULU sebelum mount modal
   const handleOpenMatrixAudit = async (worker: WorkerProfile) => {
+    const freshScores = await fetchWorkerCompetencyScores(worker.id).catch(
+      () => worker.competencyAuditScores || {}
+    );
+    setAuditModalInitialScores(freshScores);
     setMatrixAuditWorker(worker);
-    const scores = await fetchWorkerCompetencyScores(worker.id).catch(() => ({}));
-    setMatrixInitialScores(scores);
   };
 
   // Save Matrix Audit scores
   const handleSaveMatrixScores = async (
     scores: Record<string, number>,
     calculatedBehavior: number,
-    calculatedBenchmark: number
+    calculatedBenchmark: number,
+    calculatedIntegrity?: number,
+    integrityDetail?: string
   ): Promise<boolean> => {
     if (!matrixAuditWorker) return false;
     const workerId = matrixAuditWorker.id;
@@ -1075,7 +1118,9 @@ export const App: React.FC = () => {
         workerId,
         scores,
         calculatedBehavior,
-        calculatedBenchmark
+        calculatedBenchmark,
+        calculatedIntegrity,
+        integrityDetail
       );
 
       // Bersihkan draft audit lokal begitu penyimpanan ke server sukses
@@ -1112,6 +1157,7 @@ export const App: React.FC = () => {
 
         if (currentWorker && currentWorker.id === workerId) {
           if (refreshed) setCurrentWorker(refreshed);
+          setMatrixInitialScores(scores);
           const scoresHist = await fetchScoreHistory(currentWorker.id).catch(() => []);
           setScoreHistory(scoresHist);
         }
@@ -1690,8 +1736,9 @@ export const App: React.FC = () => {
 
         {matrixAuditWorker && (
           <CompetencyAuditModal
+            key={matrixAuditWorker.id}
             worker={matrixAuditWorker}
-            initialScores={matrixInitialScores}
+            initialScores={auditModalInitialScores}
             onClose={handleCloseMatrixAuditModal}
             onSaveScores={handleSaveMatrixScores}
           />

@@ -25,6 +25,7 @@ import { LicenseService } from '../lib/licenseService';
 import { PpeService } from '../lib/ppeService';
 import { getTodayWibDateString } from '../lib/dateUtils';
 import { RoleEntity } from '../domain/RoleEntity';
+import { WorkerEntity } from '../domain/WorkerEntity';
 import { DivisionEntity } from '../domain/DivisionEntity';
 import { SystemConfigService } from '../domain/SystemConfigService';
 
@@ -660,29 +661,30 @@ export const ExecutiveReportPanel: React.FC<ExecutiveReportPanelProps> = ({
 
               {/* Summary KPIs */}
               <div className="grid grid-cols-3 gap-2.5">
-                {selectedReportType === 'competency_matrix' && (
-                  <>
-                    <div className="bg-zinc-900 p-2.5 rounded-xl border border-zinc-800 text-center">
-                      <div className="text-[10px] text-zinc-500 font-bold">Total Staf</div>
-                      <div className="text-base font-black text-white">{operationalWorkers.length}</div>
-                    </div>
-                    <div className="bg-zinc-900 p-2.5 rounded-xl border border-zinc-800 text-center">
-                      <div className="text-[10px] text-zinc-500 font-bold">Rata-rata BIB</div>
-                      <div className="text-base font-black text-emerald-400">
-                        {operationalWorkers.length
-                          ? (
-                              operationalWorkers.reduce((s, w) => s + w.bibScores.totalScore, 0) /
-                              operationalWorkers.length
-                            ).toFixed(1)
-                          : 0}
+                {selectedReportType === 'competency_matrix' && (() => {
+                  const auditedOp = operationalWorkers.filter((w) => WorkerEntity.isOfficiallyAudited(w));
+                  const avgAuditedBib = auditedOp.length
+                    ? (auditedOp.reduce((s, w) => s + w.bibScores.totalScore, 0) / auditedOp.length).toFixed(1)
+                    : '0.0';
+                  return (
+                    <>
+                      <div className="bg-zinc-900 p-2.5 rounded-xl border border-zinc-800 text-center">
+                        <div className="text-[10px] text-zinc-500 font-bold">Total Staf</div>
+                        <div className="text-base font-black text-white">{operationalWorkers.length}</div>
                       </div>
-                    </div>
-                    <div className="bg-zinc-900 p-2.5 rounded-xl border border-zinc-800 text-center">
-                      <div className="text-[10px] text-zinc-500 font-bold">Status Audit</div>
-                      <div className="text-base font-black text-indigo-400">100% Valid</div>
-                    </div>
-                  </>
-                )}
+                      <div className="bg-zinc-900 p-2.5 rounded-xl border border-zinc-800 text-center">
+                        <div className="text-[10px] text-zinc-500 font-bold">Rata-rata BIB</div>
+                        <div className="text-base font-black text-emerald-400">{avgAuditedBib}</div>
+                      </div>
+                      <div className="bg-zinc-900 p-2.5 rounded-xl border border-zinc-800 text-center">
+                        <div className="text-[10px] text-zinc-500 font-bold">Ter-audit Resmi</div>
+                        <div className="text-base font-black text-indigo-400">
+                          {auditedOp.length}/{operationalWorkers.length}
+                        </div>
+                      </div>
+                    </>
+                  );
+                })()}
 
                 {selectedReportType === 'k3_incident' && (
                   <>

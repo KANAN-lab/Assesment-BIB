@@ -9,6 +9,7 @@ import { WorkerProfile, IncidentReport, RewardItem } from '../types/assessment';
 import { MheLicenseEntity } from '../types/license';
 import { PpeItemEntity, PpeDistributionEntity, PpeDamageReportEntity } from '../types/ppe';
 import { RoleEntity } from '../domain/RoleEntity';
+import { WorkerEntity } from '../domain/WorkerEntity';
 import { LicenseService } from './licenseService';
 import { PpeService } from './ppeService';
 import { SystemConfigService } from '../domain/SystemConfigService';
@@ -79,11 +80,12 @@ export class ExecutivePDFReportGenerator {
 
     // Summary Metric Banner
     const totalWorkers = opWorkers.length;
-    const avgBib = totalWorkers
-      ? (opWorkers.reduce((s, w) => s + (w.bibScores?.totalScore ?? 0), 0) / totalWorkers).toFixed(1)
+    const auditedWorkers = opWorkers.filter((w) => WorkerEntity.isOfficiallyAudited(w));
+    const auditedCount = auditedWorkers.length;
+    const avgBib = auditedCount
+      ? (auditedWorkers.reduce((s, w) => s + (w.bibScores?.totalScore ?? 0), 0) / auditedCount).toFixed(1)
       : '0.0';
     const totalStreak = opWorkers.reduce((s, w) => s + (w.streakDays ?? 0), 0);
-    const auditedCount = opWorkers.filter((w) => (w.bibScores?.totalScore ?? 0) > 0).length;
 
     doc.setFillColor(248, 250, 252);
     doc.setDrawColor(226, 232, 240);
@@ -93,14 +95,14 @@ export class ExecutivePDFReportGenerator {
     doc.setFontSize(8.5);
     doc.setTextColor(15, 23, 42);
     doc.text(`TOTAL PERSONEL: ${totalWorkers} Staf`, 18, 41);
-    doc.text(`RATA-RATA SKOR BIB: ${avgBib} / 100`, 75, 41);
+    doc.text(`RATA-RATA BIB (TER-AUDIT): ${avgBib} / 100`, 72, 41);
     doc.text(`TER-AUDIT RESMI: ${auditedCount} / ${totalWorkers} (${Math.round((auditedCount / (totalWorkers || 1)) * 100)}%)`, 135, 41);
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.5);
     doc.setTextColor(71, 85, 105);
     doc.text(`Safety Streak: ${totalStreak} Hari`, 18, 47);
-    doc.text('Status Kelayakan: 100% Sesuai SOP', 75, 47);
+    doc.text('Status Kelayakan: 100% Sesuai SOP', 72, 47);
     doc.text(`Tanggal Cetak: ${currentDate}`, 135, 47);
 
     // Table
@@ -110,7 +112,8 @@ export class ExecutivePDFReportGenerator {
 
     const tableBody = opWorkers.map((w, idx) => {
       const bib = w.bibScores?.totalScore ?? 0;
-      const statusText = bib >= 80 ? 'Kompeten' : bib > 0 ? 'Pengawasan' : 'Perlu Audit';
+      const audited = WorkerEntity.isOfficiallyAudited(w);
+      const statusText = !audited ? 'Perlu Audit' : bib >= 80 ? 'Kompeten' : 'Pengawasan';
       return [
         idx + 1,
         w.employeeId,
