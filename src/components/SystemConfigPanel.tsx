@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   Settings,
   CheckCircle2,
@@ -23,7 +23,12 @@ import {
   HardHat,
   Cloud,
   ExternalLink,
-  Folder
+  Folder,
+  Lock,
+  Unlock,
+  CalendarClock,
+  Loader2,
+  RefreshCw,
 } from 'lucide-react';
 import {
   SystemConfigService,
@@ -34,12 +39,35 @@ import {
 } from '../domain/SystemConfigService';
 import type { TierConfig } from '../types/assessment';
 import { SwalService } from '../domain/SwalService';
+import {
+  DataMaintenanceService,
+  AUDIT_BACKDATE_LOCK_EVENT,
+  type AuditBackdateStatus,
+  type BackdateDurationHours,
+} from '../lib/dataMaintenanceService';
+import { OtpGate } from './DataMaintenancePanel';
+import { formatIndonesianDateTime } from '../lib/dateUtils';
+
+const BACKDATE_DURATION_OPTIONS: { hours: BackdateDurationHours; label: string; hint: string }[] = [
+  { hours: 1, label: '1 Jam', hint: 'Sesi input singkat (Direkomendasikan)' },
+  { hours: 4, label: '4 Jam', hint: 'Rekap setengah shift' },
+  { hours: 24, label: '24 Jam', hint: 'Migrasi arsip beberapa bulan' },
+];
+
+function formatCountdown(totalSec: number): string {
+  const s = Math.max(0, Math.floor(totalSec));
+  const hrs = Math.floor(s / 3600);
+  const mins = Math.floor((s % 3600) / 60);
+  const secs = s % 60;
+  return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
 
 interface SystemConfigPanelProps {
+  currentAdminId?: string;
   onToast?: (message: string) => void;
 }
 
-export const SystemConfigPanel: React.FC<SystemConfigPanelProps> = ({ onToast }) => {
+export const SystemConfigPanel: React.FC<SystemConfigPanelProps> = ({ currentAdminId, onToast }) => {
   const [config, setConfig] = useState<SystemConfig>(() => SystemConfigService.getConfig());
   const [savedSuccess, setSavedSuccess] = useState(false);
 
@@ -56,6 +84,65 @@ export const SystemConfigPanel: React.FC<SystemConfigPanelProps> = ({ onToast })
   const [newTierColor, setNewTierColor] = useState('#38bdf8');
   const [activeIconPickerTierId, setActiveIconPickerTierId] = useState<string | null>(null);
   const [showNewTierIconPicker, setShowNewTierIconPicker] = useState<boolean>(false);
+
+  // ─── Audit Backdate Server Lock (OTP Superuser) ───
+  const [backdateStatus, setBackdateStatus] = useState<AuditBackdateStatus | null>(null);
+  const [backdateLoading, setBackdateLoading] = useState<boolean>(true);
+  const [backdateDuration, setBackdateDuration] = useState<BackdateDurationHours>(1);
+  const [backdateReason, setBackdateReason] = useState<string>('');
+  const [backdateLocking, setBackdateLocking] = useState<boolean>(false);
+  const [backdateRemainingSec, setBackdateRemainingSec] = useState<number>(0);
+
+  const actorLabel = currentAdminId || 'System Administrator';
+
+  const refreshBackdateStatus = useCallback(async () => {
+    setBackdateLoading(true);
+    try {
+      const st = await DataMaintenanceService.getBackdateStatus();
+      setBackdateStatus(st);
+      setBackdateRemainingSec(st.active ? st.remainingSec : 0);
+    } finally {
+      setBackdateLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshBackdateStatus();
+    window.addEventListener(AUDIT_BACKDATE_LOCK_EVENT, refreshBackdateStatus);
+    return () => window.removeEventListener(AUDIT_BACKDATE_LOCK_EVENT, refreshBackdateStatus);
+  }, [refreshBackdateStatus]);
+
+  useEffect(() => {
+    if (!backdateStatus?.active || !backdateStatus.unlockedUntil) return;
+    const untilMs = new Date(backdateStatus.unlockedUntil).getTime();
+    if (isNaN(untilMs)) return;
+
+    const timer = window.setInterval(() => {
+      const left = Math.max(0, Math.floor((untilMs - Date.now()) / 1000));
+      setBackdateRemainingSec(left);
+      if (left <= 0) {
+        window.clearInterval(timer);
+        refreshBackdateStatus();
+      }
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, [backdateStatus?.active, backdateStatus?.unlockedUntil, refreshBackdateStatus]);
+
+  const handleLockBackdateNow = async () => {
+    setBackdateLocking(true);
+    try {
+      const res = await DataMaintenanceService.lockBackdate(actorLabel);
+      if (!res.ok) {
+        onToast?.(res.error || 'Gagal mengunci mode Audit Backdate.');
+        return;
+      }
+      onToast?.('Mode Audit Backdate berhasil dikunci kembali.');
+      await refreshBackdateStatus();
+    } finally {
+      setBackdateLocking(false);
+    }
+  };
 
   useEffect(() => {
     const handleUpdate = (e: any) => {
@@ -230,6 +317,7 @@ export const SystemConfigPanel: React.FC<SystemConfigPanelProps> = ({ onToast })
   };
 
   return (
+    <div className="space-y-6">
     <form onSubmit={handleSave} className="card p-6 space-y-6 bg-zinc-950 border-purple-500/20 shadow-xl animate-fade-in">
       {/* ─── HEADER BANNER ─── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-800 pb-4">
@@ -1312,5 +1400,192 @@ export const SystemConfigPanel: React.FC<SystemConfigPanelProps> = ({ onToast })
         </button>
       </div>
     </form>
+
+    {/* ─── 12. KUNCI KEAMANAN AUDIT BACKDATE (OTP SUPERUSER + AUTO-LOCK SERVER) ─── */}
+    <section
+      aria-label="Kunci Keamanan Audit Backdate"
+      className="card p-6 space-y-5 bg-zinc-950 border border-amber-500/25 shadow-xl"
+    >
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-800 pb-4">
+        <div className="flex items-start gap-3">
+          <div
+            className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
+              backdateStatus?.active
+                ? 'bg-amber-500/15 border-amber-500/40 text-amber-400'
+                : 'bg-zinc-900 border-zinc-700 text-zinc-400'
+            }`}
+          >
+            {backdateStatus?.active ? <Unlock className="w-5 h-5" /> : <Lock className="w-5 h-5" />}
+          </div>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-black text-white">
+                12. Kunci Keamanan Audit Backdate (OTP Superuser)
+              </h3>
+              {backdateLoading ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-zinc-900 border border-zinc-800 text-zinc-400">
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                  Memeriksa status server...
+                </span>
+              ) : backdateStatus?.active ? (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[10px] font-black bg-amber-500/15 border border-amber-500/40 text-amber-300 font-mono tabular-nums">
+                  <CalendarClock className="w-3 h-3" />
+                  TERBUKA · AUTO-LOCK {formatCountdown(backdateRemainingSec)}
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[10px] font-black bg-emerald-500/10 border border-emerald-500/30 text-emerald-400">
+                  <Lock className="w-3 h-3" />
+                  TERKUNCI (DEFAULT)
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-zinc-400 mt-1 leading-relaxed">
+              Mengizinkan input tanggal lampau pada Modal Audit Kompetensi khusus bagi akun{' '}
+              <b className="text-zinc-200">System Administrator (Superuser)</b>. Status kunci diverifikasi
+              di server database, otomatis terkunci kembali saat durasi habis, dan tidak pernah menimpa skor
+              aktif pekerja jika sudah ada audit yang lebih baru.
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={refreshBackdateStatus}
+          disabled={backdateLoading}
+          className="self-start sm:self-center inline-flex items-center gap-1.5 px-3 py-1.5 bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 text-xs font-bold rounded-xl transition shrink-0"
+          title="Muat ulang status kunci dari server"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${backdateLoading ? 'animate-spin' : ''}`} />
+          <span>Refresh</span>
+        </button>
+      </div>
+
+      {backdateStatus?.migrationMissing ? (
+        <div className="bg-amber-950/25 border border-amber-500/30 rounded-xl p-4 text-xs text-amber-200 space-y-1.5">
+          <p className="font-bold text-amber-300">
+            Migrasi SQL Kunci Audit Backdate belum dijalankan di Supabase
+          </p>
+          <p className="text-amber-200/80 leading-relaxed">
+            Jalankan <code className="font-mono text-amber-100 bg-zinc-900 px-1.5 py-0.5 rounded">sql/migration_audit_backdate_otp.sql</code> di
+            Supabase SQL Editor dan redeploy Edge Function <code className="font-mono text-amber-100 bg-zinc-900 px-1.5 py-0.5 rounded">send-maintenance-otp</code> agar
+            kunci OTP server-side aktif. Selama belum dijalankan, fitur otomatis tetap terkunci.
+          </p>
+        </div>
+      ) : backdateStatus?.active ? (
+        <div className="bg-amber-950/20 border border-amber-500/35 rounded-2xl p-4 sm:p-5 space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            <div className="bg-zinc-950/80 border border-zinc-800 rounded-xl p-3">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">Auto-Lock Pada</p>
+              <p className="text-amber-300 font-bold mt-1">
+                {formatIndonesianDateTime(backdateStatus.unlockedUntil)}
+              </p>
+              <p className="text-[11px] text-zinc-400 font-mono tabular-nums mt-0.5">
+                Sisa {formatCountdown(backdateRemainingSec)}
+              </p>
+            </div>
+            <div className="bg-zinc-950/80 border border-zinc-800 rounded-xl p-3">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">Dibuka Oleh</p>
+              <p className="text-white font-bold mt-1">{backdateStatus.unlockedBy || 'System Administrator'}</p>
+              <p className="text-[11px] text-zinc-400 mt-0.5">
+                Akses: Khusus System Administrator
+              </p>
+            </div>
+            <div className="bg-zinc-950/80 border border-zinc-800 rounded-xl p-3">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">Alasan Aktivasi</p>
+              <p className="text-zinc-200 mt-1 line-clamp-2">
+                {backdateStatus.reason || 'Input arsip audit periode lampau'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-amber-500/20">
+            <p className="text-[11px] text-amber-200/80 leading-relaxed">
+              Buka <b className="text-amber-100">Konsol Supervisor → Tim &amp; Matrix Audit → Buka Audit Matrix</b> dengan akun
+              System Administrator untuk memilih tanggal lampau. Segera kunci kembali setelah selesai.
+            </p>
+            <button
+              type="button"
+              onClick={handleLockBackdateNow}
+              disabled={backdateLocking}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-black text-xs rounded-xl transition shrink-0"
+            >
+              {backdateLocking ? <Loader2 className="w-4 h-4 animate-spin" /> : <Lock className="w-4 h-4" />}
+              <span>Kunci Sekarang (Tanpa OTP)</span>
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="bg-zinc-900/60 border border-zinc-800 rounded-2xl p-4 sm:p-5 space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <label className="block text-xs font-bold text-zinc-300">
+                Durasi Buka Kunci (Auto-Lock Otomatis)
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                {BACKDATE_DURATION_OPTIONS.map((opt) => {
+                  const selected = backdateDuration === opt.hours;
+                  return (
+                    <button
+                      key={opt.hours}
+                      type="button"
+                      onClick={() => setBackdateDuration(opt.hours)}
+                      className={`p-2.5 rounded-xl border text-left transition ${
+                        selected
+                          ? 'bg-amber-500/15 border-amber-500/50 text-amber-200'
+                          : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
+                      }`}
+                    >
+                      <div className="text-xs font-black">{opt.label}</div>
+                      <div className="text-[10px] opacity-75 mt-0.5 leading-tight">{opt.hint}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-xs font-bold text-zinc-300">
+                Alasan Aktivasi (Tercatat di Log &amp; Email OTP)
+              </label>
+              <input
+                type="text"
+                maxLength={200}
+                value={backdateReason}
+                onChange={(e) => setBackdateReason(e.target.value)}
+                placeholder="Contoh: Input arsip penilaian bulan Okt–Nov 2026"
+                className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 text-xs text-white placeholder-zinc-600 focus:outline-none focus:border-amber-500"
+              />
+              <p className="text-[11px] text-zinc-500">
+                Hanya akun <b className="text-zinc-300">System Administrator</b> yang dapat memilih tanggal lampau. Role lain tetap terkunci ke tanggal hari ini.
+              </p>
+            </div>
+          </div>
+
+          <OtpGate
+            confirmWord="BACKDATE"
+            summary={`Buka kunci fitur Audit Backdate selama ${backdateDuration} Jam (khusus System Administrator, otomatis terkunci kembali saat durasi habis).`}
+            notice="Kode OTP terikat pada durasi yang dipilih dan dikirim ke email pemilik melalui mekanisme OTP existing. Anda dapat mengunci kembali kapan saja dalam 1 klik."
+            disabled={backdateLoading}
+            submitLabel={`Verifikasi OTP & Buka (${backdateDuration} Jam)`}
+            scopeKey={`backdate_${backdateDuration}h`}
+            requestOtp={() => DataMaintenanceService.requestBackdateOtp(backdateDuration, backdateReason)}
+            execute={(code) =>
+              DataMaintenanceService.unlockBackdate({
+                actor: actorLabel,
+                durationHours: backdateDuration,
+                reason: backdateReason,
+                code,
+              })
+            }
+            onSuccess={async () => {
+              setBackdateReason('');
+              onToast?.(`Mode Audit Backdate aktif selama ${backdateDuration} jam (khusus System Administrator).`);
+              await refreshBackdateStatus();
+            }}
+          />
+        </div>
+      )}
+    </section>
+    </div>
   );
 };

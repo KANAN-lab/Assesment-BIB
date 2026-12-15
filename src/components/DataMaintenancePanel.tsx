@@ -40,6 +40,8 @@ const ACTION_LABEL: Record<string, string> = {
   backup: 'Backup',
   reset: 'Reset nilai',
   restore: 'Pulihkan',
+  unlock_backdate: 'Buka kunci backdate',
+  lock_backdate: 'Kunci backdate',
 };
 
 const fmtDate = (iso: string) =>
@@ -60,6 +62,8 @@ const fmtNum = (n: number) => new Intl.NumberFormat('id-ID').format(n);
 export interface OtpGateProps {
   confirmWord: string;
   summary: string;
+  /** Catatan tambahan di bawah ringkasan (default: info backup otomatis untuk reset/pulihkan). */
+  notice?: string;
   disabled: boolean;
   disabledReason?: string;
   submitLabel: string;
@@ -73,6 +77,7 @@ export interface OtpGateProps {
 export const OtpGate: React.FC<OtpGateProps> = ({
   confirmWord,
   summary,
+  notice = 'Backup otomatis dibuat tepat sebelum eksekusi, jadi tindakan ini bisa dipulihkan.',
   disabled,
   disabledReason,
   submitLabel,
@@ -157,8 +162,12 @@ export const OtpGate: React.FC<OtpGateProps> = ({
     <div className="space-y-3">
       <div className="bg-rose-950/20 border border-rose-900/40 rounded-xl p-3 text-xs text-rose-200 leading-relaxed">
         <b>Yang akan dilakukan:</b> {summary}
-        <br />
-        Backup otomatis dibuat tepat sebelum eksekusi, jadi tindakan ini bisa dipulihkan.
+        {notice && (
+          <>
+            <br />
+            {notice}
+          </>
+        )}
       </div>
 
       {stage === 'confirm' && (

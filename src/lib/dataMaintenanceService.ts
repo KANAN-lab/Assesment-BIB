@@ -16,6 +16,22 @@ export type MaintPart =
   | 'daily_flags'
   | 'sop_scores';
 
+export type BackdateDurationHours = 1 | 4 | 24;
+
+export interface AuditBackdateStatus {
+  active: boolean;
+  enabled: boolean;
+  unlockedUntil: string | null;
+  unlockedBy: string | null;
+  unlockedAt: string | null;
+  durationHours: number | null;
+  reason: string | null;
+  remainingSec: number;
+  migrationMissing?: boolean;
+}
+
+export const AUDIT_BACKDATE_LOCK_EVENT = 'gappy_backdate_lock_updated';
+
 export const MAINT_PARTS: { key: MaintPart; label: string; hint: string }[] = [
   { key: 'core', label: 'Poin, tier, skor BIB & streak', hint: 'Saldo poin (total/operasional/prestise), tier kembali ke Novice, skor BIB 0, streak 0' },
   { key: 'operational_points', label: 'Poin operasional bulanan saja', hint: 'Hanya reset saldo poin harian ke 0 (poin prestasi, tier, skor BIB & streak tetap utuh)' },
@@ -76,10 +92,11 @@ export class DataMaintenanceService {
 
   /** Meminta server mengirim OTP ke email pemilik. Kode TIDAK dikembalikan ke browser. */
   static async requestOtp(params: {
-    action: 'reset' | 'restore';
+    action: 'reset' | 'restore' | 'unlock_backdate';
     workerIds: string[] | null;
-    parts: MaintPart[];
+    parts: string[];
     backupId?: string | null;
+    reason?: string;
   }): Promise<{ ok: boolean; error?: string; maskedTo?: string; expiresInSec?: number }> {
     const { data, error } = await supabase.functions.invoke('send-maintenance-otp', {
       body: {
@@ -87,6 +104,7 @@ export class DataMaintenanceService {
         workerIds: params.workerIds,
         parts: params.parts,
         backupId: params.backupId ?? null,
+        reason: params.reason?.trim() || undefined,
       },
     });
     if (error) {
@@ -161,6 +179,104 @@ export class DataMaintenanceService {
     });
     if (error) return { ok: false, error: error.message || GENERIC_ERROR };
     return data as MaintResult;
+  }
+
+  /** Cek status kunci fitur Audit Backdate langsung dari jam server (fail-closed -> terkunci). */
+  static async getBackdateStatus(): Promise<AuditBackdateStatus> {
+    const fallback: AuditBackdateStatus = {
+      active: false,
+      enabled: false,
+      unlockedUntil: null,
+      unlockedBy: null,
+      unlockedAt: null,
+      durationHours: null,
+      reason: null,
+      remainingSec: 0,
+    };
+    try {
+      const { data, error } = await supabase.rpc('maint_get_backdate_status');
+      if (error) {
+        const msg = String(error.message || '').toLowerCase();
+        const missing =
+          error.code === 'PGRST202' ||
+          error.code === '42883' ||
+          msg.includes('maint_get_backdate_status');
+        return { ...fallback, migrationMissing: missing };
+      }
+      if (!data || typeof data !== 'object') return fallback;
+      const d = data as Record<string, any>;
+      return {
+        active: Boolean(d.active),
+        enabled: Boolean(d.enabled),
+        unlockedUntil: d.unlocked_until ? String(d.unlocked_until) : null,
+        unlockedBy: d.unlocked_by ? String(d.unlocked_by) : null,
+        unlockedAt: d.unlocked_at ? String(d.unlocked_at) : null,
+        durationHours: typeof d.duration_hours === 'number' ? d.duration_hours : null,
+        reason: d.reason ? String(d.reason) : null,
+        remainingSec: Math.max(0, Number(d.remaining_sec ?? 0)),
+        migrationMissing: false,
+      };
+    } catch {
+      return fallback;
+    }
+  }
+
+  /** Minta OTP email untuk membuka kunci Audit Backdate (terikat pada durasi). */
+  static async requestBackdateOtp(
+    durationHours: BackdateDurationHours,
+    reason?: string
+  ): Promise<{ ok: boolean; error?: string; maskedTo?: string; expiresInSec?: number }> {
+    return this.requestOtp({
+      action: 'unlock_backdate',
+      workerIds: null,
+      parts: [`backdate_${durationHours}h`],
+      backupId: null,
+      reason,
+    });
+  }
+
+  /** Verifikasi OTP server-side dan buka kunci Audit Backdate selama durasi terpilih. */
+  static async unlockBackdate(params: {
+    actor: string;
+    durationHours: BackdateDurationHours;
+    reason?: string;
+    code: string;
+  }): Promise<MaintResult> {
+    const { data, error } = await supabase.rpc('maint_unlock_backdate', {
+      p_actor: params.actor,
+      p_duration_hours: params.durationHours,
+      p_reason: params.reason?.trim() || null,
+      p_code: params.code,
+    });
+    if (error) {
+      return {
+        ok: false,
+        error: error.message || 'Gagal membuka kunci Audit Backdate. Pastikan sql/migration_audit_backdate_otp.sql sudah dijalankan.',
+      };
+    }
+    const res = data as MaintResult;
+    if (res?.ok && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(AUDIT_BACKDATE_LOCK_EVENT));
+    }
+    return res;
+  }
+
+  /** Kunci kembali Audit Backdate seketika tanpa OTP (tindakan defensif). */
+  static async lockBackdate(actor: string): Promise<MaintResult> {
+    const { data, error } = await supabase.rpc('maint_lock_backdate', {
+      p_actor: actor,
+    });
+    if (error) {
+      return {
+        ok: false,
+        error: error.message || 'Gagal mengunci Audit Backdate.',
+      };
+    }
+    const res = data as MaintResult;
+    if (res?.ok && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(AUDIT_BACKDATE_LOCK_EVENT));
+    }
+    return res;
   }
 
   /** Unduh CSV ringkasan nilai pekerja dari satu backup. */

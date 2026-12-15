@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { Activity, LogIn, LogOut, Key, Shield, BookOpen, CheckCircle2, ShieldAlert, User, RefreshCw, Award, ArrowRightLeft, BookMarked, ShieldCheck, UserCheck, RotateCcw, XCircle, Hourglass, AlertOctagon, AlertTriangle, Radio, UserMinus } from 'lucide-react';
+import { Activity, LogIn, LogOut, Key, Shield, BookOpen, CheckCircle2, ShieldAlert, User, RefreshCw, Award, ArrowRightLeft, BookMarked, ShieldCheck, UserCheck, RotateCcw, XCircle, Hourglass, AlertOctagon, AlertTriangle, Radio, UserMinus, CalendarClock } from 'lucide-react';
 import type { ActivityLog, ActivityAction } from '../types/assessment';
 import { PaginationBar } from './ui/PaginationBar';
 
@@ -40,6 +40,7 @@ const ACTION_CONFIG: Record<ActivityAction, { icon: React.ReactNode; label: stri
   redemption_rejected:               { icon: <XCircle className="w-3.5 h-3.5" />,     label: 'Reward Dibatalkan',  color: 'text-rose-400 bg-rose-500/10' },
   worker_offboarded:                 { icon: <UserMinus className="w-3.5 h-3.5" />,   label: 'Pegawai Offboard',   color: 'text-rose-400 bg-rose-500/10' },
   worker_reactivated:                { icon: <RotateCcw className="w-3.5 h-3.5" />,   label: 'Pegawai Diaktifkan', color: 'text-emerald-400 bg-emerald-500/10' },
+  competency_audit_backdate:         { icon: <CalendarClock className="w-3.5 h-3.5" />, label: 'Audit Backdate',   color: 'text-amber-400 bg-amber-500/10' },
 };
 
 function formatTimeAgo(iso: string): string {

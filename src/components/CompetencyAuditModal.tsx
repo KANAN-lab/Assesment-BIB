@@ -6,7 +6,13 @@ import { SystemConfigService } from '../domain/SystemConfigService';
 import { DisciplinaryService, VIOLATION_META } from '../lib/disciplinaryService';
 import { DisciplinaryActionEntity, ViolationLevel } from '../types/disciplinary';
 import { safeLocalStorageGetItem, safeLocalStorageSetItem } from '../lib/storageSanitizer';
-import { X, Save, AlertCircle, CheckCircle2, Info, HelpCircle, TableProperties, Filter, RotateCcw, Clock, Trash2, ShieldCheck, AlertTriangle, ChevronDown, ChevronUp } from 'lucide-react';
+import { getTodayWibDateString } from '../lib/dateUtils';
+import {
+  DataMaintenanceService,
+  AUDIT_BACKDATE_LOCK_EVENT,
+  type AuditBackdateStatus,
+} from '../lib/dataMaintenanceService';
+import { X, Save, AlertCircle, CheckCircle2, Info, HelpCircle, TableProperties, Filter, RotateCcw, Clock, Trash2, ShieldCheck, AlertTriangle, ChevronDown, ChevronUp, CalendarClock, Lock } from 'lucide-react';
 import { WorkerAvatar } from './WorkerAvatar';
 
 export interface IntegrityRatings {
@@ -67,6 +73,9 @@ export interface AuditSessionSaveMeta {
   matrixScoreMax: number;
   matrixPercentage: number;
   categorySummaries: AuditCategorySummarySnapshot[];
+  /** Diisi hanya saat Superuser memilih tanggal lampau (< hari ini WIB) dalam Mode Backdate aktif. */
+  backdateDate?: string;
+  backdateReason?: string;
 }
 
 interface CompetencyAuditDraft {
@@ -84,6 +93,8 @@ const DRAFT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // 7 hari
 interface CompetencyAuditModalProps {
   worker: WorkerProfile;
   initialScores: Record<string, number>;
+  /** Hanya true untuk akun System Administrator (Superuser) agar bisa mengakses mode Audit Backdate saat kunci server dibuka. */
+  isSuperuser?: boolean;
   onClose: () => void;
   onSaveScores: (
     scores: Record<string, number>,
@@ -98,6 +109,7 @@ interface CompetencyAuditModalProps {
 export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
   worker,
   initialScores,
+  isSuperuser = false,
   onClose,
   onSaveScores,
 }) => {
@@ -167,6 +179,61 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
   const [integrityTouched, setIntegrityTouched] = useState<boolean>(false);
   const [showIntegrityPanel, setShowIntegrityPanel] = useState<boolean>(() => !hasSavedIntegrity);
   const [supervisorNotes, setSupervisorNotes] = useState<string>('');
+
+  // ─── Mode Audit Backdate (Khusus System Administrator + Kunci Server Aktif) ───
+  const todayWib = useMemo(() => getTodayWibDateString(), []);
+  const [backdateStatus, setBackdateStatus] = useState<AuditBackdateStatus | null>(null);
+  const [backdateRemainingSec, setBackdateRemainingSec] = useState<number>(0);
+  const [backdateExpiredMidSession, setBackdateExpiredMidSession] = useState<boolean>(false);
+  const [selectedAuditDate, setSelectedAuditDate] = useState<string>(todayWib);
+  const [backdateReason, setBackdateReason] = useState<string>('');
+
+  const loadBackdateLock = useCallback(async () => {
+    if (!isSuperuser) return;
+    const st = await DataMaintenanceService.getBackdateStatus();
+    setBackdateStatus(st);
+    setBackdateRemainingSec(st.active ? st.remainingSec : 0);
+    if (st.active && st.reason) {
+      setBackdateReason((prev) => (prev.trim() ? prev : st.reason || ''));
+    }
+    if (st.active) {
+      setBackdateExpiredMidSession(false);
+    }
+  }, [isSuperuser]);
+
+  useEffect(() => {
+    if (!isSuperuser) return;
+    loadBackdateLock();
+    window.addEventListener(AUDIT_BACKDATE_LOCK_EVENT, loadBackdateLock);
+    return () => window.removeEventListener(AUDIT_BACKDATE_LOCK_EVENT, loadBackdateLock);
+  }, [isSuperuser, loadBackdateLock]);
+
+  useEffect(() => {
+    if (!isSuperuser || !backdateStatus?.active || !backdateStatus.unlockedUntil) return;
+    const untilMs = new Date(backdateStatus.unlockedUntil).getTime();
+    if (isNaN(untilMs)) return;
+
+    const timer = window.setInterval(() => {
+      const left = Math.max(0, Math.floor((untilMs - Date.now()) / 1000));
+      setBackdateRemainingSec(left);
+      if (left <= 0) {
+        window.clearInterval(timer);
+        setBackdateStatus((prev) => (prev ? { ...prev, active: false, remainingSec: 0 } : prev));
+        setBackdateExpiredMidSession(true);
+      }
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, [isSuperuser, backdateStatus?.active, backdateStatus?.unlockedUntil]);
+
+  const isUsingBackdate = isSuperuser && selectedAuditDate !== todayWib;
+  const formatBackdateTimer = (sec: number) => {
+    const s = Math.max(0, Math.floor(sec));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const r = s % 60;
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+  };
 
   // Jika sanksi cloud baru datang dan user belum mengubah rubrik, sesuaikan baseline otomatis
   useEffect(() => {
@@ -477,6 +544,23 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
       return;
     }
 
+    if (isUsingBackdate) {
+      if (!backdateStatus?.active) {
+        setValidationError(
+          'Mode Audit Backdate sudah terkunci atau masa berlakunya habis. Minta OTP ulang di Aturan & Config System, atau kembalikan tanggal ke Hari Ini.'
+        );
+        return;
+      }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(selectedAuditDate) || selectedAuditDate >= todayWib) {
+        setValidationError('Tanggal Audit Backdate harus berupa tanggal lampau (sebelum hari ini WIB).');
+        return;
+      }
+      if (backdateReason.trim().length < 3) {
+        setValidationError('Isi alasan Audit Backdate (minimal 3 karakter) untuk jejak audit ISO.');
+        return;
+      }
+    }
+
     setSaving(true);
     setSaveError(null);
     setValidationError(null);
@@ -509,6 +593,12 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
       matrixScoreMax: totalMaxPossibleScore,
       matrixPercentage: percentage,
       categorySummaries: liveCategories,
+      ...(isUsingBackdate
+        ? {
+            backdateDate: selectedAuditDate,
+            backdateReason: backdateReason.trim(),
+          }
+        : {}),
     };
 
     try {
@@ -669,6 +759,89 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
           </span>
         </div>
 
+        {/* Superuser Audit Backdate Bar (muncul hanya untuk System Administrator saat kunci server terbuka) */}
+        {isSuperuser && (backdateStatus?.active || backdateExpiredMidSession) && (
+          <div
+            className={`px-6 py-3 border-b text-xs space-y-2.5 ${
+              backdateStatus?.active
+                ? 'bg-amber-950/35 border-amber-500/35'
+                : 'bg-rose-950/35 border-rose-500/35'
+            }`}
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2">
+                {backdateStatus?.active ? (
+                  <CalendarClock className="w-4 h-4 text-amber-400 shrink-0" />
+                ) : (
+                  <Lock className="w-4 h-4 text-rose-400 shrink-0" />
+                )}
+                <span className={backdateStatus?.active ? 'text-amber-200 font-bold' : 'text-rose-200 font-bold'}>
+                  {backdateStatus?.active
+                    ? 'Mode Audit Backdate Aktif (Khusus System Administrator)'
+                    : 'Mode Audit Backdate Terkunci Otomatis (Durasi Habis)'}
+                </span>
+                {backdateStatus?.active && (
+                  <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300 font-mono text-[10px] font-black tabular-nums">
+                    Auto-lock {formatBackdateTimer(backdateRemainingSec)}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 flex-wrap">
+                <label className="text-[11px] font-bold text-zinc-300" htmlFor="audit-backdate-picker">
+                  Tanggal Audit:
+                </label>
+                <input
+                  id="audit-backdate-picker"
+                  type="date"
+                  max={todayWib}
+                  disabled={!backdateStatus?.active}
+                  value={selectedAuditDate}
+                  onChange={(e) => {
+                    const nextVal = e.target.value || todayWib;
+                    setSelectedAuditDate(nextVal > todayWib ? todayWib : nextVal);
+                    setValidationError(null);
+                    setSaveError(null);
+                  }}
+                  className="bg-zinc-950 border border-amber-500/40 disabled:opacity-50 rounded-lg px-2.5 py-1 text-xs font-mono text-white focus:outline-none focus:border-amber-400"
+                />
+                {selectedAuditDate !== todayWib && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedAuditDate(todayWib);
+                      setValidationError(null);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[11px] font-bold text-zinc-300 transition"
+                  >
+                    Reset ke Hari Ini
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {isUsingBackdate && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 items-center pt-1 border-t border-amber-500/20">
+                <input
+                  type="text"
+                  maxLength={200}
+                  value={backdateReason}
+                  onChange={(e) => {
+                    setBackdateReason(e.target.value);
+                    setValidationError(null);
+                  }}
+                  placeholder="Alasan backdate (wajib, mis. Susulan input penilaian bulan Okt 2026)"
+                  className="w-full bg-zinc-950 border border-amber-500/40 rounded-lg px-3 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400"
+                />
+                <p className="text-[11px] text-amber-200/85 leading-snug">
+                  Arsip dicatat ke periode <b className="font-mono text-amber-100">{selectedAuditDate.slice(0, 7)}</b>.
+                  Skor aktif pekerja saat ini <b>tidak ditimpa</b> jika sudah ada sesi audit yang lebih baru.
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Score Summary Banner + Live 3-Pillar BIB Preview */}
         <div className="px-6 py-3 bg-zinc-950 border-b border-zinc-800 flex flex-col sm:flex-row items-center justify-between gap-3 relative z-10">
           <div className="flex items-center gap-4 sm:gap-5 flex-wrap">
@@ -731,10 +904,20 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
             type="button"
             onClick={handleSave}
             disabled={saving}
-            className="w-full sm:w-auto px-5 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold text-xs rounded-xl transition flex items-center justify-center gap-1.5 shrink-0"
+            className={`w-full sm:w-auto px-5 py-2 disabled:opacity-50 text-white font-bold text-xs rounded-xl transition flex items-center justify-center gap-1.5 shrink-0 ${
+              isUsingBackdate
+                ? 'bg-amber-600 hover:bg-amber-500'
+                : 'bg-emerald-600 hover:bg-emerald-500'
+            }`}
           >
             <Save className="w-4 h-4" />
-            <span>{saving ? 'Menyimpan…' : 'Simpan Audit Matrix'}</span>
+            <span>
+              {saving
+                ? 'Menyimpan…'
+                : isUsingBackdate
+                  ? `Simpan Backdate (${selectedAuditDate})`
+                  : 'Simpan Audit Matrix'}
+            </span>
           </button>
         </div>
 
@@ -1057,9 +1240,17 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
             type="button"
             onClick={handleSave}
             disabled={saving}
-            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold rounded-xl transition shrink-0"
+            className={`px-4 py-2 disabled:opacity-50 text-white font-bold rounded-xl transition shrink-0 ${
+              isUsingBackdate
+                ? 'bg-amber-600 hover:bg-amber-500'
+                : 'bg-emerald-600 hover:bg-emerald-500'
+            }`}
           >
-            {saving ? 'Menyimpan…' : 'Simpan Perubahan'}
+            {saving
+              ? 'Menyimpan…'
+              : isUsingBackdate
+                ? `Simpan Backdate (${selectedAuditDate})`
+                : 'Simpan Perubahan'}
           </button>
         </div>
 

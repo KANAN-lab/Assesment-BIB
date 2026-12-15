@@ -1714,12 +1714,17 @@ export async function fetchScoreHistory(workerId: string, days = 30): Promise<Sc
   }));
 }
 
-export async function insertScoreHistory(workerId: string, bibScore: number, totalPoints: number): Promise<void> {
+export async function insertScoreHistory(
+  workerId: string,
+  bibScore: number,
+  totalPoints: number,
+  recordedAtIso?: string
+): Promise<void> {
   const { error } = await supabase.from('score_history').insert({
     worker_id: workerId,
     bib_score: bibScore,
     total_points: totalPoints,
-    recorded_at: new Date().toISOString(),
+    recorded_at: recordedAtIso || new Date().toISOString(),
   });
   if (error) {
     console.warn('[ScoreHistory] Gagal insert:', error.message);

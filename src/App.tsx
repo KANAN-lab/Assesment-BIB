@@ -30,7 +30,14 @@ const WorkerCompetencyModal = lazyWithRetry(() => import('./components/WorkerCom
 const BibScoreInfoModal = lazyWithRetry(() => import('./components/BibScoreInfoModal').then(m => ({ default: m.BibScoreInfoModal })));
 const AuditReportCardModal = lazyWithRetry(() => import('./components/AuditReportCardModal').then(m => ({ default: m.AuditReportCardModal })));
 import type { AuditSessionSaveMeta } from './components/CompetencyAuditModal';
-import { recordCompetencyAuditSession, fetchWorkerAuditSessions } from './lib/auditSessionService';
+import {
+  recordCompetencyAuditSession,
+  fetchWorkerAuditSessions,
+  toWibNoonIso,
+  shouldUpdateLiveProfileForAudit,
+  formatBackdateAuditNote,
+} from './lib/auditSessionService';
+import { DataMaintenanceService } from './lib/dataMaintenanceService';
 const WorkerIncidentHistory = lazyWithRetry(() => import('./components/WorkerIncidentHistory').then(m => ({ default: m.WorkerIncidentHistory })));
 const KudoWall = lazyWithRetry(() => import('./components/KudoWall').then(m => ({ default: m.KudoWall })));
 import { IsoComplianceBanner } from './components/IsoComplianceBanner';
@@ -1118,7 +1125,7 @@ export const App: React.FC = () => {
     setMatrixAuditWorker(worker);
   };
 
-  // Save Matrix Audit scores
+  // Save Matrix Audit scores (termasuk jalur Audit Backdate khusus System Administrator ber-OTP)
   const handleSaveMatrixScores = async (
     scores: Record<string, number>,
     calculatedBehavior: number,
@@ -1131,6 +1138,147 @@ export const App: React.FC = () => {
     const workerId = matrixAuditWorker.id;
     const targetWorker = matrixAuditWorker;
 
+    const todayWib = getTodayWibDateString();
+    const rawBackdate = auditMeta?.backdateDate?.trim();
+    const isBackdated = Boolean(rawBackdate && rawBackdate !== todayWib);
+    const isSuperuserActor = Boolean(
+      currentWorker && RoleEntity.resolveSystemRole(currentWorker.role) === 'admin'
+    );
+
+    const effIntegrity =
+      typeof calculatedIntegrity === 'number' && !isNaN(calculatedIntegrity)
+        ? Math.max(0, Math.min(100, Math.round(calculatedIntegrity)))
+        : Number(targetWorker.bibScores?.integrity ?? 100);
+    const effBibTotal = Number(
+      (calculatedBehavior * 0.35 + effIntegrity * 0.30 + calculatedBenchmark * 0.35).toFixed(2)
+    );
+
+    if (isBackdated && rawBackdate) {
+      // 1. Validasi otorisasi & verifikasi ulang kunci server-side (tidak percaya state browser semata)
+      if (!isSuperuserActor) {
+        throw new Error('Hanya System Administrator (Superuser) yang diizinkan melakukan Audit Backdate.');
+      }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(rawBackdate) || rawBackdate >= todayWib) {
+        throw new Error('Tanggal Audit Backdate harus berupa tanggal lampau sebelum hari ini (WIB).');
+      }
+      const backdateReason = (auditMeta?.backdateReason || '').trim();
+      if (backdateReason.length < 3) {
+        throw new Error('Alasan Audit Backdate wajib diisi (minimal 3 karakter).');
+      }
+
+      const lockStatus = await DataMaintenanceService.getBackdateStatus();
+      if (!lockStatus.active) {
+        throw new Error(
+          'Mode Audit Backdate sedang terkunci atau masa berlakunya sudah habis. Minta OTP ulang di menu Aturan & Config System.'
+        );
+      }
+
+      const auditedAtIso = toWibNoonIso(rawBackdate);
+      const { sessions: existingSessions, tableMissing } = await fetchWorkerAuditSessions(workerId, { limit: 1 });
+      if (tableMissing) {
+        throw new Error(
+          'Tabel arsip competency_audit_sessions belum tersedia di Supabase. Jalankan sql/migration_audit_sessions.sql terlebih dahulu.'
+        );
+      }
+
+      const latestSession = existingSessions[0] || null;
+      const shouldUpdateLive = shouldUpdateLiveProfileForAudit({
+        isBackdated: true,
+        targetAuditedAtIso: auditedAtIso,
+        latestExistingAuditedAtIso: latestSession?.auditedAt ?? null,
+        workerAlreadyOfficiallyAudited: WorkerEntity.isOfficiallyAudited(targetWorker),
+      });
+
+      const backdateNotes = formatBackdateAuditNote({
+        backdateDate: rawBackdate,
+        backdateReason,
+        enteredOnWibDate: todayWib,
+        supervisorNotes: auditMeta?.supervisorNotes,
+      });
+
+      const savedSession = await recordCompetencyAuditSession({
+        worker: targetWorker,
+        auditorId: currentWorker?.id,
+        auditorName: currentWorker ? `${currentWorker.name} (${currentWorker.role})` : 'System Administrator',
+        bibBehavior: calculatedBehavior,
+        bibIntegrity: effIntegrity,
+        bibBenchmark: calculatedBenchmark,
+        bibTotalScore: effBibTotal,
+        matrixScoreAchieved: auditMeta?.matrixScoreAchieved ?? 0,
+        matrixScoreMax: auditMeta?.matrixScoreMax ?? 0,
+        matrixPercentage: auditMeta?.matrixPercentage ?? calculatedBehavior,
+        integrityRatings: auditMeta?.integrityRatings ?? null,
+        activeSanctionPenalty: auditMeta?.activeSanctionPenalty ?? 0,
+        integrityNotes: integrityDetail,
+        categorySummaries: auditMeta?.categorySummaries ?? null,
+        itemScores: scores,
+        supervisorNotes: backdateNotes,
+        auditedAtIso,
+      });
+
+      if (!savedSession) {
+        throw new Error('Gagal menyimpan arsip Audit Backdate ke server. Coba lagi.');
+      }
+
+      if (shouldUpdateLive) {
+        await saveWorkerCompetencyScores(
+          workerId,
+          scores,
+          calculatedBehavior,
+          calculatedBenchmark,
+          calculatedIntegrity,
+          integrityDetail
+        );
+      }
+
+      await insertScoreHistory(workerId, effBibTotal, targetWorker.totalPoints, auditedAtIso).catch(() => {});
+      await logActivity(
+        workerId,
+        targetWorker.name,
+        'competency_audit_backdate',
+        `[BACKDATE ${rawBackdate}] BIB ${effBibTotal.toFixed(1)} (B:${calculatedBehavior} I:${effIntegrity} Bn:${calculatedBenchmark}) oleh ${currentWorker?.name || 'System Administrator'} — Alasan: ${backdateReason}${
+          shouldUpdateLive ? ' · Profil aktif ikut disinkronkan' : ' · Profil aktif tetap utuh (arsip lampau saja)'
+        }`
+      ).catch(() => {});
+
+      try {
+        localStorage.removeItem(`bib_competency_audit_draft_${workerId}`);
+      } catch {}
+
+      try {
+        if (currentWorker && currentWorker.id === workerId) {
+          setWorkerAuditSessions((prev) =>
+            [savedSession, ...prev].sort(
+              (a, b) => new Date(b.auditedAt).getTime() - new Date(a.auditedAt).getTime()
+            )
+          );
+        }
+        if (shouldUpdateLive) {
+          const updatedWorkers = await fetchAllWorkers();
+          setAllWorkers(updatedWorkers);
+          const refreshed = updatedWorkers.find((w) => w.id === workerId);
+          if (currentWorker && currentWorker.id === workerId && refreshed) {
+            setCurrentWorker(refreshed);
+            setMatrixInitialScores(scores);
+          }
+          const lb = await fetchLeaderboard();
+          setLeaderboard(lb);
+        }
+      } catch (refreshErr) {
+        console.warn('[handleSaveMatrixScores:backdate] Non-blocking post-save refresh warning:', refreshErr);
+      }
+
+      setMatrixAuditWorker(null);
+      SwalService.alert({
+        title: 'Audit Backdate Tersimpan',
+        text: shouldUpdateLive
+          ? `Arsip penilaian ${targetWorker.name} untuk tanggal ${rawBackdate} (periode ${rawBackdate.slice(0, 7)}) tersimpan dengan skor BIB ${effBibTotal.toFixed(1)} dan disinkronkan sebagai nilai terbaru pekerja.`
+          : `Arsip penilaian ${targetWorker.name} untuk tanggal ${rawBackdate} (periode ${rawBackdate.slice(0, 7)}) tersimpan dengan skor BIB ${effBibTotal.toFixed(1)}. Skor aktif pekerja saat ini tetap utuh karena sudah terdapat audit yang lebih baru.`,
+        icon: 'success',
+      }).catch(() => {});
+      return true;
+    }
+
     try {
       await saveWorkerCompetencyScores(
         workerId,
@@ -1142,13 +1290,6 @@ export const App: React.FC = () => {
       );
 
       // Rekam snapshot arsip sesi audit resmi (non-blocking, aman walau tabel belum dimigrasi)
-      const effIntegrity =
-        typeof calculatedIntegrity === 'number' && !isNaN(calculatedIntegrity)
-          ? Math.max(0, Math.min(100, Math.round(calculatedIntegrity)))
-          : Number(targetWorker.bibScores?.integrity ?? 100);
-      const effBibTotal = Number(
-        (calculatedBehavior * 0.35 + effIntegrity * 0.30 + calculatedBenchmark * 0.35).toFixed(2)
-      );
       recordCompetencyAuditSession({
         worker: targetWorker,
         auditorId: currentWorker?.id,
@@ -1823,6 +1964,9 @@ export const App: React.FC = () => {
             key={matrixAuditWorker.id}
             worker={matrixAuditWorker}
             initialScores={auditModalInitialScores}
+            isSuperuser={Boolean(
+              currentWorker && RoleEntity.resolveSystemRole(currentWorker.role) === 'admin'
+            )}
             onClose={handleCloseMatrixAuditModal}
             onSaveScores={handleSaveMatrixScores}
           />

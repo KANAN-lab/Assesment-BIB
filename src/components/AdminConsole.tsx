@@ -433,7 +433,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
 
         {activeTab === 'config' && (
           <>
-            <SystemConfigPanel />
+            <SystemConfigPanel currentAdminId={currentAdminId} onToast={showToast} />
             <DataMaintenancePanel
               workers={workers}
               currentAdminId={currentAdminId}

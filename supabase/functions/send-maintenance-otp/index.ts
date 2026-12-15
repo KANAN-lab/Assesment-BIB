@@ -20,6 +20,7 @@ const corsHeaders = {
 };
 
 const VALID_PARTS = ['core', 'operational_points', 'score_history', 'competency', 'badges', 'daily_flags', 'sop_scores'];
+const VALID_BACKDATE_PARTS = ['backdate_1h', 'backdate_4h', 'backdate_24h'];
 const PART_LABEL: Record<string, string> = {
   core: 'Poin, tier, skor BIB, streak',
   operational_points: 'Poin operasional bulanan saja (poin prestasi & tier tetap aman)',
@@ -28,6 +29,9 @@ const PART_LABEL: Record<string, string> = {
   badges: 'Badge',
   daily_flags: 'Flag kuis & checklist harian',
   sop_scores: 'Skor kuis SOP',
+  backdate_1h: 'Audit Backdate aktif 1 Jam (auto-lock otomatis · khusus System Administrator)',
+  backdate_4h: 'Audit Backdate aktif 4 Jam (auto-lock otomatis · khusus System Administrator)',
+  backdate_24h: 'Audit Backdate aktif 24 Jam (auto-lock otomatis · khusus System Administrator)',
 };
 
 function json(body: unknown, status = 200) {
@@ -73,21 +77,31 @@ Deno.serve(async (req: Request) => {
 
   const action = body?.action;
   const parts: string[] = Array.isArray(body?.parts) ? body.parts : [];
-  const workerIds: string[] | null = Array.isArray(body?.workerIds) ? body.workerIds : null;
-  const backupId: string | null = typeof body?.backupId === 'string' ? body.backupId : null;
+  const rawWorkerIds: string[] | null = Array.isArray(body?.workerIds) ? body.workerIds : null;
+  const rawBackupId: string | null = typeof body?.backupId === 'string' ? body.backupId : null;
+  const reasonNote: string = typeof body?.reason === 'string' ? body.reason.trim().slice(0, 240) : '';
 
-  if (action !== 'reset' && action !== 'restore') {
+  if (action !== 'reset' && action !== 'restore' && action !== 'unlock_backdate') {
     return json({ ok: false, error: 'Aksi tidak valid.' }, 400);
   }
-  if (parts.length === 0 || !parts.every((p) => VALID_PARTS.includes(p))) {
-    return json({ ok: false, error: 'Pilih minimal satu jenis data yang valid.' }, 400);
+  if (action === 'unlock_backdate') {
+    if (parts.length !== 1 || !VALID_BACKDATE_PARTS.includes(parts[0])) {
+      return json({ ok: false, error: 'Durasi aktivasi Audit Backdate tidak valid.' }, 400);
+    }
+  } else {
+    if (parts.length === 0 || !parts.every((p) => VALID_PARTS.includes(p))) {
+      return json({ ok: false, error: 'Pilih minimal satu jenis data yang valid.' }, 400);
+    }
+    if (action === 'reset' && rawWorkerIds !== null && rawWorkerIds.length === 0) {
+      return json({ ok: false, error: 'Pilih minimal satu user.' }, 400);
+    }
+    if (action === 'restore' && !rawBackupId) {
+      return json({ ok: false, error: 'Backup belum dipilih.' }, 400);
+    }
   }
-  if (action === 'reset' && workerIds !== null && workerIds.length === 0) {
-    return json({ ok: false, error: 'Pilih minimal satu user.' }, 400);
-  }
-  if (action === 'restore' && !backupId) {
-    return json({ ok: false, error: 'Backup belum dipilih.' }, 400);
-  }
+
+  const workerIds: string[] | null = action === 'unlock_backdate' ? null : rawWorkerIds;
+  const backupId: string | null = action === 'unlock_backdate' ? null : rawBackupId;
 
   const resendKey = Deno.env.get('RESEND_API_KEY');
   const to = Deno.env.get('MAINT_OTP_TO');
@@ -122,15 +136,28 @@ Deno.serve(async (req: Request) => {
   const summary =
     action === 'reset'
       ? `Reset nilai untuk ${workerIds === null ? 'SEMUA user' : workerIds.length + ' user terpilih'}`
-      : 'Pulihkan nilai dari backup';
+      : action === 'restore'
+        ? 'Pulihkan nilai dari backup'
+        : 'Buka Kunci Fitur Audit Backdate (Khusus System Administrator)';
   const partsText = parts.map((p) => PART_LABEL[p] || p).join(', ');
+  const emailSubject =
+    action === 'reset'
+      ? `Kode OTP Reset Nilai: ${code}`
+      : action === 'restore'
+        ? `Kode OTP Pulihkan Nilai: ${code}`
+        : `Kode OTP Buka Kunci Audit Backdate: ${code}`;
+  const reasonHtml =
+    action === 'unlock_backdate' && reasonNote
+      ? `<p style="margin:8px 0 4px;color:#444">Alasan aktivasi: <b>${escapeHtml(reasonNote)}</b></p>`
+      : '';
 
   const html = `
     <div style="font-family:Arial,Helvetica,sans-serif;max-width:480px;margin:auto;padding:24px;color:#111">
-      <h2 style="margin:0 0 8px">Kode verifikasi Data &amp; Pemeliharaan</h2>
+      <h2 style="margin:0 0 8px">${action === 'unlock_backdate' ? 'Kode verifikasi Kunci Audit Backdate' : 'Kode verifikasi Data &amp; Pemeliharaan'}</h2>
       <p style="margin:0 0 16px;color:#444">Seseorang meminta: <b>${escapeHtml(summary)}</b>.</p>
       <div style="font-size:34px;letter-spacing:10px;font-weight:700;background:#f4f4f5;border-radius:12px;padding:16px;text-align:center">${code}</div>
-      <p style="margin:16px 0 4px;color:#444">Data yang terdampak: ${escapeHtml(partsText)}</p>
+      <p style="margin:16px 0 4px;color:#444">${action === 'unlock_backdate' ? 'Konfigurasi kunci' : 'Data yang terdampak'}: ${escapeHtml(partsText)}</p>
+      ${reasonHtml}
       <p style="margin:0 0 4px;color:#444">Berlaku <b>5 menit</b> dan hanya bisa dipakai <b>sekali</b>.</p>
       <p style="margin:16px 0 0;color:#b91c1c"><b>Jika bukan Anda yang meminta, abaikan email ini dan jangan bagikan kode.</b></p>
     </div>`;
@@ -141,7 +168,7 @@ Deno.serve(async (req: Request) => {
     body: JSON.stringify({
       from,
       to: [to],
-      subject: `Kode OTP ${action === 'reset' ? 'Reset' : 'Pulihkan'} Nilai: ${code}`,
+      subject: emailSubject,
       html,
     }),
   });

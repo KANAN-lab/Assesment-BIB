@@ -252,7 +252,8 @@ export type ActivityAction =
   | 'points_expired'
   | 'redemption_rejected'
   | 'worker_offboarded'
-  | 'worker_reactivated';
+  | 'worker_reactivated'
+  | 'competency_audit_backdate';
 
 export interface WorkerRoleMutation {
   id: string;

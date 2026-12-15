@@ -24,6 +24,55 @@ export function getWibPeriodMonth(dateInput?: Date | string): string {
   return dateStr.slice(0, 7); // 'YYYY-MM'
 }
 
+/** Konversi YYYY-MM-DD (WIB) ke ISO timestamp pukul 12:00 WIB agar bebas geser tanggal lintas zona waktu. */
+export function toWibNoonIso(yyyyMmDd: string): string {
+  const clean = yyyyMmDd.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(clean)) {
+    throw new Error('Format tanggal audit backdate harus YYYY-MM-DD.');
+  }
+  const d = new Date(`${clean}T12:00:00+07:00`);
+  if (isNaN(d.getTime())) {
+    throw new Error('Tanggal audit backdate tidak valid.');
+  }
+  return d.toISOString();
+}
+
+/**
+ * Pengaman data live: menentukan apakah skor aktif pekerja (workers & worker_competency_scores)
+ * boleh ikut diperbarui saat menyimpan sesi audit.
+ * - Audit normal (hari ini): selalu true.
+ * - Audit backdate: hanya true bila tidak ada sesi arsip yang lebih baru DAN (bila arsip kosong)
+ *   pekerja belum memiliki skor audit live yang lebih baru.
+ */
+export function shouldUpdateLiveProfileForAudit(params: {
+  isBackdated: boolean;
+  targetAuditedAtIso: string;
+  latestExistingAuditedAtIso?: string | null;
+  workerAlreadyOfficiallyAudited: boolean;
+}): boolean {
+  if (!params.isBackdated) return true;
+  if (params.latestExistingAuditedAtIso) {
+    const targetMs = new Date(params.targetAuditedAtIso).getTime();
+    const latestMs = new Date(params.latestExistingAuditedAtIso).getTime();
+    if (!isNaN(targetMs) && !isNaN(latestMs)) {
+      return targetMs >= latestMs;
+    }
+    return false;
+  }
+  return !params.workerAlreadyOfficiallyAudited;
+}
+
+export function formatBackdateAuditNote(params: {
+  backdateDate: string;
+  backdateReason: string;
+  enteredOnWibDate: string;
+  supervisorNotes?: string;
+}): string {
+  const header = `[BACKDATE ${params.backdateDate} · Alasan: ${params.backdateReason.trim()} · Diinput ${params.enteredOnWibDate}]`;
+  const extra = params.supervisorNotes?.trim();
+  return extra ? `${header}\n${extra}` : header;
+}
+
 export function formatPeriodMonthLabel(periodMonth: string, includeYear = false): string {
   const [yr, mo] = periodMonth.split('-').map(Number);
   if (!yr || !mo || mo < 1 || mo > 12) return periodMonth;
@@ -91,13 +140,15 @@ export interface RecordAuditSessionInput {
   categorySummaries?: AuditCategorySummarySnapshot[] | null;
   itemScores: Record<string, number>;
   supervisorNotes?: string;
+  /** Override waktu audit (dipakai hanya untuk Audit Backdate yang terverifikasi OTP Superuser). */
+  auditedAtIso?: string;
 }
 
 export async function recordCompetencyAuditSession(
   input: RecordAuditSessionInput
 ): Promise<CompetencyAuditSession | null> {
-  const nowIso = new Date().toISOString();
-  const periodMonth = getWibPeriodMonth(nowIso);
+  const effectiveIso = input.auditedAtIso || new Date().toISOString();
+  const periodMonth = getWibPeriodMonth(effectiveIso);
 
   const payload = {
     worker_id: input.worker.id,
@@ -105,7 +156,7 @@ export async function recordCompetencyAuditSession(
     employee_id: input.worker.employeeId || null,
     role_snapshot: input.worker.role,
     division_snapshot: input.worker.division,
-    audited_at: nowIso,
+    audited_at: effectiveIso,
     period_month: periodMonth,
     auditor_id: input.auditorId || null,
     auditor_name: input.auditorName || 'Pengawas Operasional',
