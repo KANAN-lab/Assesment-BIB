@@ -52,7 +52,12 @@ import { supabase } from '../lib/supabaseClient';
 import { formatIndonesianDateTime } from '../lib/dateUtils';
 import { SystemConfigService } from '../domain/SystemConfigService';
 import { KaizenSuggestionEntity, KaizenCategory, KaizenStatus } from '../types/kaizen';
-import { IncidentReport, RewardHistory } from '../types/assessment';
+import { IncidentReport, RewardHistory, CompetencyAuditSession } from '../types/assessment';
+import { fetchWorkerAuditSessions } from '../lib/auditSessionService';
+import { lazyWithRetry } from '../lib/lazyWithRetry';
+const AuditReportCardModal = lazyWithRetry(() =>
+  import('./AuditReportCardModal').then((m) => ({ default: m.AuditReportCardModal }))
+);
 import { ShiftHandoverEntity } from '../types/handover';
 import { KudoEntity } from '../types/kudos';
 import { DisciplinaryActionEntity, SanctionStatus } from '../types/disciplinary';
@@ -89,7 +94,7 @@ interface WorkerHistoryCenterModalProps {
   onClose: () => void;
   workerId: string;
   workerName: string;
-  initialTab?: 'ledger' | 'kaizen' | 'incidents' | 'disciplinary' | 'handovers' | 'kudos' | 'rewards' | 'sop';
+  initialTab?: 'ledger' | 'audits' | 'kaizen' | 'incidents' | 'disciplinary' | 'handovers' | 'kudos' | 'rewards' | 'sop';
 }
 
 const INCIDENT_STATUS_META: Record<string, { label: string; cls: string }> = {
@@ -113,7 +118,7 @@ export function WorkerHistoryCenterModal({
   workerName,
   initialTab = 'ledger'
 }: WorkerHistoryCenterModalProps) {
-  const [activeTab, setActiveTab] = useState<'ledger' | 'kaizen' | 'incidents' | 'disciplinary' | 'handovers' | 'kudos' | 'rewards' | 'sop'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'ledger' | 'audits' | 'kaizen' | 'incidents' | 'disciplinary' | 'handovers' | 'kudos' | 'rewards' | 'sop'>(initialTab);
   const [loading, setLoading] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [loadedTabs, setLoadedTabs] = useState<Record<string, boolean>>({});
@@ -121,6 +126,12 @@ export function WorkerHistoryCenterModal({
   // Data states
   const [ledgerEntries, setLedgerEntries] = useState<PointMutationEntry[]>([]);
   const [ledgerFilter, setLedgerFilter] = useState<'all' | 'income' | 'expense'>('all');
+  const [auditSessions, setAuditSessions] = useState<CompetencyAuditSession[]>([]);
+  const [auditTableMissing, setAuditTableMissing] = useState<boolean>(false);
+  const [selectedAuditCard, setSelectedAuditCard] = useState<{
+    session: CompetencyAuditSession;
+    previous: CompetencyAuditSession | null;
+  } | null>(null);
   const [kaizens, setKaizens] = useState<KaizenSuggestionEntity[]>([]);
   const [incidents, setIncidents] = useState<IncidentReport[]>([]);
   const [disciplinaryActions, setDisciplinaryActions] = useState<DisciplinaryActionEntity[]>([]);
@@ -426,6 +437,10 @@ export function WorkerHistoryCenterModal({
         // Urutkan mutasi dari yang paling baru secara kronologis presisi
         entries.sort((a, b) => parseSafeDate(b.date).getTime() - parseSafeDate(a.date).getTime());
         setLedgerEntries(entries);
+      } else if (activeTab === 'audits') {
+        const res = await fetchWorkerAuditSessions(workerId, { limit: 200 });
+        setAuditSessions(res.sessions);
+        setAuditTableMissing(res.tableMissing);
       } else if (activeTab === 'kaizen') {
         const data = await KaizenService.getSuggestionsByWorker(workerId);
         setKaizens(data);
@@ -496,6 +511,7 @@ export function WorkerHistoryCenterModal({
 
   const tabs = [
     { key: 'ledger', label: 'Buku Kas Poin', shortLabel: 'Buku Kas', icon: Coins, count: ledgerEntries.length },
+    { key: 'audits', label: 'Penilaian BIB', shortLabel: 'Rapor BIB', icon: FileText, count: auditSessions.length },
     { key: 'kaizen', label: 'Ide Kaizen', shortLabel: 'Kaizen', icon: Lightbulb, count: kaizens.length },
     { key: 'sop', label: 'SOP & K3 Academy', shortLabel: 'SOP K3', icon: BookOpen, count: completedSops.length },
     { key: 'incidents', label: 'Insiden K3', shortLabel: 'Insiden', icon: ShieldAlert, count: incidents.length },
@@ -881,6 +897,120 @@ export function WorkerHistoryCenterModal({
                       </>
                     );
                   })()}
+                </div>
+              )}
+
+              {/* TAB: RIWAYAT PENILAIAN BIB (KARTU RAPOR PER TANGGAL) */}
+              {activeTab === 'audits' && (
+                <div className="space-y-3">
+                  {auditTableMissing && (
+                    <div className="p-3.5 rounded-xl bg-amber-950/30 border border-amber-500/30 text-xs text-amber-200 flex items-start gap-2.5">
+                      <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                      <span>
+                        Tabel arsip penilaian bulanan belum diaktifkan di database. Hubungi Administrator untuk menjalankan migrasi <code>sql/migration_audit_sessions.sql</code>.
+                      </span>
+                    </div>
+                  )}
+
+                  {auditSessions.length === 0 ? (
+                    <div className="py-16 text-center text-zinc-500 space-y-2">
+                      <FileText className="w-10 h-10 mx-auto text-zinc-700 opacity-60" />
+                      <p className="text-sm font-bold text-zinc-400">Belum Ada Arsip Penilaian BIB</p>
+                      <p className="text-xs text-zinc-500 max-w-sm mx-auto">
+                        Setiap kali Pengawas menyelesaikan Audit Matriks Kompetensi Anda, kartu rapor lengkap tanggal tersebut akan otomatis tersimpan di sini.
+                      </p>
+                    </div>
+                  ) : (
+                    <>
+                      <p className="text-[11px] text-zinc-400">
+                        Klik salah satu tanggal penilaian di bawah untuk membuka <strong className="text-white">Kartu Hasil Penilaian</strong> lengkap (3 pilar BIB, integritas, catatan pengawas &amp; rincian kategori).
+                      </p>
+                      {paginateList(auditSessions).map((sess) => {
+                        const fullIdx = auditSessions.findIndex((a) => a.id === sess.id);
+                        const prev = fullIdx >= 0 && fullIdx < auditSessions.length - 1 ? auditSessions[fullIdx + 1] : null;
+                        const delta = prev ? Number((sess.bibTotalScore - prev.bibTotalScore).toFixed(1)) : null;
+                        const scoreCls =
+                          sess.bibTotalScore >= 90
+                            ? 'text-emerald-400'
+                            : sess.bibTotalScore >= 80
+                            ? 'text-indigo-400'
+                            : sess.bibTotalScore >= 70
+                            ? 'text-amber-400'
+                            : 'text-rose-400';
+
+                        return (
+                          <button
+                            key={sess.id}
+                            type="button"
+                            onClick={() => setSelectedAuditCard({ session: sess, previous: prev })}
+                            className="w-full text-left bg-zinc-900/70 hover:bg-zinc-900 border border-zinc-800 hover:border-emerald-500/40 rounded-2xl p-4 transition flex flex-col sm:flex-row sm:items-center justify-between gap-3 group"
+                          >
+                            <div className="space-y-1 min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                                  <Calendar className="w-3.5 h-3.5 text-emerald-400" />
+                                  {new Date(sess.auditedAt).toLocaleDateString('id-ID', {
+                                    day: '2-digit',
+                                    month: 'short',
+                                    year: 'numeric',
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                    timeZone: 'Asia/Jakarta',
+                                  })}{' '}
+                                  WIB
+                                </span>
+                                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-zinc-800 text-zinc-300 border border-zinc-700">
+                                  {sess.roleSnapshot} · {sess.divisionSnapshot}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-zinc-400 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                                <span className="font-mono">
+                                  B:{sess.bibBehavior.toFixed(0)} · I:{sess.bibIntegrity.toFixed(0)} · Bn:{sess.bibBenchmark.toFixed(0)}
+                                </span>
+                                <span>Penilai: <strong className="text-zinc-300">{sess.auditorName}</strong></span>
+                              </div>
+                              {sess.supervisorNotes && (
+                                <p className="text-[11px] text-zinc-400 line-clamp-1 italic">
+                                  "{sess.supervisorNotes}"
+                                </p>
+                              )}
+                            </div>
+
+                            <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                              <div className="text-left sm:text-right">
+                                <div className={`text-lg font-black font-mono leading-tight ${scoreCls}`}>
+                                  {sess.bibTotalScore.toFixed(1)}
+                                </div>
+                                {delta !== null && (
+                                  <span
+                                    className={`text-[10px] font-mono font-bold ${
+                                      delta > 0 ? 'text-emerald-400' : delta < 0 ? 'text-rose-400' : 'text-zinc-500'
+                                    }`}
+                                  >
+                                    {delta > 0 ? `+${delta.toFixed(1)}` : delta.toFixed(1)}
+                                  </span>
+                                )}
+                              </div>
+                              <span className="px-2.5 py-1 rounded-lg bg-emerald-500/10 group-hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-[10px] font-bold">
+                                Kartu Rapor →
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
+
+                      <div className="rounded-xl border border-zinc-800 overflow-hidden">
+                        <PaginationBar
+                          currentPage={tabPage}
+                          totalItems={auditSessions.length}
+                          pageSize={tabPageSize}
+                          onPageChange={setTabPage}
+                          onPageSizeChange={setTabPageSize}
+                          itemLabel="sesi penilaian"
+                        />
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
 
@@ -1441,6 +1571,21 @@ export function WorkerHistoryCenterModal({
           )}
         </div>
       </div>
+      {selectedAuditCard && (
+        <React.Suspense
+          fallback={
+            <div className="fixed inset-0 z-[10000] bg-black/60 flex items-center justify-center">
+              <div className="w-7 h-7 rounded-full border-2 border-emerald-400 border-t-transparent animate-spin" />
+            </div>
+          }
+        >
+          <AuditReportCardModal
+            session={selectedAuditCard.session}
+            previousSession={selectedAuditCard.previous}
+            onClose={() => setSelectedAuditCard(null)}
+          />
+        </React.Suspense>
+      )}
     </div>,
     document.body
   );

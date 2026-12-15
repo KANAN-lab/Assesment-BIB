@@ -1507,6 +1507,30 @@
   - [x] **AC3**: Seluruh `<Suspense fallback={null}>` modal diganti spinner loader non-blocking dan seluruh foto bukti/avatar (`WorkerAvatar` + 19 panel bukti) memakai `loading="lazy" decoding="async"`.
 - [x] **Affected Files**: `src/App.tsx`, `src/components/AdminConsole.tsx`, `src/components/SupervisorConsole.tsx`, `src/components/HrConsole.tsx`, `src/components/HseConsole.tsx`, `src/components/GaConsole.tsx`, `src/components/SopLibraryModal.tsx`, `src/components/SopManagementPanel.tsx`, `src/components/WorkerAvatar.tsx`, serta panel bukti gambar terkait.
 
+---
+
+## Phase 44: Arsip Riwayat Penilaian BIB, Rekap Batch Bulanan Manpower & Kartu Hasil Penilaian Interaktif
+
+### Task 44.1: Migrasi Additive Supabase `competency_audit_sessions` & Service Layer
+- [x] **Objective**: Menyimpan snapshot penuh setiap sesi Audit Matriks Pengawas secara immutable (tanpa menyentuh tabel live existing) dan menyediakan agregasi rekap bulan-ke-bulan.
+- [x] **Acceptance Criteria**:
+  - [x] **AC1**: Skrip [`sql/migration_audit_sessions.sql`](sql/migration_audit_sessions.sql) membuat tabel `competency_audit_sessions` (index `worker_id+audited_at`, `period_month+division_snapshot`, RLS) serta backfill baseline idempotent bagi staf yang sudah ter-audit.
+  - [x] **AC2**: [`src/lib/auditSessionService.ts`](src/lib/auditSessionService.ts) merekam snapshot tiap simpan audit (graceful bila tabel belum dimigrasi), memuat sesi batch terpaginasi, membangun matriks bulanan (Opsi A: nilai terakhir bulan + jumlah sesi + delta tren), dan ekspor CSV batch.
+- [x] **Affected Files**: `sql/migration_audit_sessions.sql`, `src/types/assessment.ts`, `src/lib/auditSessionService.ts`, `src/components/CompetencyAuditModal.tsx`, `src/App.tsx`.
+
+### Task 44.2: Kartu Hasil Penilaian Interaktif (`AuditReportCardModal`) & Riwayat Pribadi Pekerja
+- [x] **Objective**: Memungkinkan seluruh pekerja melihat tren & riwayat penilaiannya sendiri dan membuka Kartu Hasil Penilaian lengkap saat mengklik titik tren atau tanggal penilaian.
+- [x] **Acceptance Criteria**:
+  - [x] **AC1**: [`src/components/AuditReportCardModal.tsx`](src/components/AuditReportCardModal.tsx) menampilkan 3 pilar BIB, 4 indikator integritas + penalti sanksi, catatan evaluasi pengawas, breakdown kategori & item matriks, switcher tanggal untuk bulan dengan >1 sesi, delta vs sesi sebelumnya, dan tombol unduh Rapor PDF A4.
+  - [x] **AC2**: `ScoreHistoryChart` menyediakan filter rentang (`30 Hari / 6 Bulan / 1 Tahun`), titik grafik & tombol tanggal klik-langsung ke `AuditReportCardModal`; `WorkerHistoryCenterModal` memiliki tab baru `Penilaian BIB` yang ber-pagination dan membuka `AuditReportCardModal` saat diklik.
+- [x] **Affected Files**: `src/components/AuditReportCardModal.tsx`, `src/components/ScoreHistoryChart.tsx`, `src/components/WorkerHistoryCenterModal.tsx`, `src/App.tsx`.
+
+### Task 44.3: Rekap Bulk / Batch Bulanan Manpower untuk Supervisor, HR & Admin
+- [x] **Objective**: Memberikan tampilan pivot bulan-ke-bulan seluruh manpower lengkap dengan filter divisi/role/tahun, pagination, ekspor CSV batch, dan klik sel bulan langsung membuka Kartu Hasil Penilaian.
+- [x] **Acceptance Criteria**:
+  - [x] **AC1**: [`src/components/AuditHistoryBatchPanel.tsx`](src/components/AuditHistoryBatchPanel.tsx) menyediakan 3 sub-mode (`Rekap Bulanan Batch`, `Log Sesi Audit per Tanggal`, dan `Log Poin Harian` legacy) dan terpasang di `SupervisorConsole`, `HrConsole`, serta `AdminConsole`.
+- [x] **Affected Files**: `src/components/AuditHistoryBatchPanel.tsx`, `src/components/SupervisorConsole.tsx`, `src/components/HrConsole.tsx`, `src/components/AdminConsole.tsx`.
+
 
 
 

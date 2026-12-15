@@ -290,3 +290,44 @@ export interface DivisionStat {
   quizCompletionRate: number;
 }
 
+export interface AuditIntegrityRatingsSnapshot {
+  honesty: number;
+  punctuality: number;
+  compliance: number;
+  accountability: number;
+}
+
+export interface AuditCategorySummarySnapshot {
+  category: string;
+  auditedScore: number;
+  maxScore: number;
+  percentage: number;
+  itemCount: number;
+}
+
+export interface CompetencyAuditSession {
+  id: string;
+  workerId: string;
+  workerName: string;
+  employeeId?: string;
+  roleSnapshot: string;
+  divisionSnapshot: string;
+  auditedAt: string;
+  periodMonth: string; // 'YYYY-MM' (WIB)
+  auditorId?: string;
+  auditorName: string;
+  bibBehavior: number;
+  bibIntegrity: number;
+  bibBenchmark: number;
+  bibTotalScore: number;
+  matrixScoreAchieved: number;
+  matrixScoreMax: number;
+  matrixPercentage: number;
+  integrityRatings?: AuditIntegrityRatingsSnapshot | null;
+  activeSanctionPenalty: number;
+  integrityNotes?: string;
+  categorySummaries?: AuditCategorySummarySnapshot[] | null;
+  itemScores?: Record<string, number> | null;
+  supervisorNotes?: string;
+}
+

@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { WorkerProfile, CompetencyItem, ScoringRule } from '../types/assessment';
+import { WorkerProfile, CompetencyItem, ScoringRule, AuditIntegrityRatingsSnapshot, AuditCategorySummarySnapshot } from '../types/assessment';
 import { matrixEngine } from '../domain/CompetencyMatrixEngine';
 import { SystemConfigService } from '../domain/SystemConfigService';
 import { DisciplinaryService, VIOLATION_META } from '../lib/disciplinaryService';
@@ -59,11 +59,22 @@ function deriveRatingsFromRubricScore(rubricPct: number): IntegrityRatings {
   };
 }
 
+export interface AuditSessionSaveMeta {
+  integrityRatings: AuditIntegrityRatingsSnapshot;
+  activeSanctionPenalty: number;
+  supervisorNotes: string;
+  matrixScoreAchieved: number;
+  matrixScoreMax: number;
+  matrixPercentage: number;
+  categorySummaries: AuditCategorySummarySnapshot[];
+}
+
 interface CompetencyAuditDraft {
   workerId: string;
   roleColumnKey: string;
   scores: Record<string, number>;
   integrityRatings?: IntegrityRatings;
+  supervisorNotes?: string;
   updatedAt: string;
   changedCount: number;
 }
@@ -79,7 +90,8 @@ interface CompetencyAuditModalProps {
     calculatedBehavior: number,
     calculatedBenchmark: number,
     calculatedIntegrity?: number,
-    integrityDetail?: string
+    integrityDetail?: string,
+    auditMeta?: AuditSessionSaveMeta
   ) => Promise<boolean | void> | void;
 }
 
@@ -154,6 +166,7 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
   const [integrityRatings, setIntegrityRatings] = useState<IntegrityRatings>(initialIntegrityRatings);
   const [integrityTouched, setIntegrityTouched] = useState<boolean>(false);
   const [showIntegrityPanel, setShowIntegrityPanel] = useState<boolean>(() => !hasSavedIntegrity);
+  const [supervisorNotes, setSupervisorNotes] = useState<string>('');
 
   // Jika sanksi cloud baru datang dan user belum mengubah rubrik, sesuaikan baseline otomatis
   useEffect(() => {
@@ -256,6 +269,7 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
         roleColumnKey,
         scores: targetScores,
         integrityRatings: effIntegrity,
+        supervisorNotes: supervisorNotes.trim() || undefined,
         updatedAt: nowIso,
         changedCount: diffCount + (integrityChanged ? 1 : 0),
       };
@@ -345,6 +359,9 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
         accountability: clampRating(pendingDraft.integrityRatings.accountability),
       });
       setIntegrityTouched(true);
+    }
+    if (typeof pendingDraft.supervisorNotes === 'string') {
+      setSupervisorNotes(pendingDraft.supervisorNotes);
     }
     setLastDraftSavedAt(pendingDraft.updatedAt);
     setPendingDraft(null);
@@ -470,9 +487,32 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
     const integrityDetail = `Kejujuran ${integrityRatings.honesty}/5, Disiplin ${integrityRatings.punctuality}/5, Kepatuhan ${integrityRatings.compliance}/5, Tanggung Jawab ${integrityRatings.accountability}/5${
       activeSanctionPenalty > 0 ? `, Penalti Sanksi Aktif -${activeSanctionPenalty}` : ''
     }`;
+    const liveCategories = matrixEngine
+      .calculateCategorySummaries(worker.role, scores, projectedTotalBib ?? 0)
+      .map((c) => ({
+        category: c.category,
+        auditedScore: c.auditedScore,
+        maxScore: c.maxScore,
+        percentage: c.percentage,
+        itemCount: c.itemCount,
+      }));
+    const auditMeta: AuditSessionSaveMeta = {
+      integrityRatings: {
+        honesty: integrityRatings.honesty!,
+        punctuality: integrityRatings.punctuality!,
+        compliance: integrityRatings.compliance!,
+        accountability: integrityRatings.accountability!,
+      },
+      activeSanctionPenalty,
+      supervisorNotes: supervisorNotes.trim(),
+      matrixScoreAchieved: totalAuditedScore,
+      matrixScoreMax: totalMaxPossibleScore,
+      matrixPercentage: percentage,
+      categorySummaries: liveCategories,
+    };
 
     try {
-      const result = await onSaveScores(scores, behaviorVal, benchmarkVal, integrityVal, integrityDetail);
+      const result = await onSaveScores(scores, behaviorVal, benchmarkVal, integrityVal, integrityDetail, auditMeta);
       if (result === false) {
         persistDraftNow(scores, integrityRatings);
         setSaveError(
@@ -823,6 +863,21 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
                     </div>
                   );
                 })}
+              </div>
+
+              {/* Catatan Evaluasi Pengawas (Opsional, ikut terekam di Kartu Rapor Penilaian) */}
+              <div className="pt-1">
+                <input
+                  type="text"
+                  value={supervisorNotes}
+                  onChange={(e) => {
+                    setSupervisorNotes(e.target.value);
+                    setIsDirty(true);
+                  }}
+                  maxLength={300}
+                  placeholder="Catatan evaluasi pengawas untuk arsip kartu rapor (opsional, misal: pertahankan akurasi WMS, tingkatkan kecepatan bongkar)..."
+                  className="w-full bg-zinc-950 border border-zinc-800 focus:border-emerald-500 rounded-xl px-3 py-2 text-[11px] text-zinc-200 placeholder-zinc-600 focus:outline-none transition"
+                />
               </div>
             </div>
           )}

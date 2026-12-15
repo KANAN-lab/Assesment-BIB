@@ -13,7 +13,6 @@ import {
 } from 'recharts';
 import { WorkerAvatar } from './WorkerAvatar';
 import { SkeletonLoader } from './SkeletonLoader';
-import { CustomDataTable, DataTableColumn } from './CustomDataTable';
 import { RoleEntity } from '../domain/RoleEntity';
 import { WorkerEntity } from '../domain/WorkerEntity';
 import { lazyWithRetry } from '../lib/lazyWithRetry';
@@ -32,12 +31,12 @@ const DisciplinaryPanel = lazyWithRetry(() => import('./DisciplinaryPanel').then
 const Audit5sPanel = lazyWithRetry(() => import('./Audit5sPanel').then(m => ({ default: m.Audit5sPanel })));
 const SafetyPatrolKanban = lazyWithRetry(() => import('./SafetyPatrolKanban').then(m => ({ default: m.SafetyPatrolKanban })));
 const TrainingMonitoringPanel = lazyWithRetry(() => import('./TrainingMonitoringPanel').then(m => ({ default: m.TrainingMonitoringPanel })));
+const AuditHistoryBatchPanel = lazyWithRetry(() => import('./AuditHistoryBatchPanel').then(m => ({ default: m.AuditHistoryBatchPanel })));
 
 import { KaizenService } from '../lib/kaizenService';
 import { SystemConfigService } from '../domain/SystemConfigService';
 import {
   fetchIncidentReports, updateIncidentCapaAndStatus,
-  fetchAuditHistory, AuditHistoryEntry,
 } from '../lib/supabaseService';
 
 interface SupervisorConsoleProps {
@@ -80,10 +79,6 @@ export const SupervisorConsole: React.FC<SupervisorConsoleProps> = ({
   const [updatingIncidentId, setUpdatingIncidentId] = useState<string | null>(null);
   const [validatingIncident, setValidatingIncident] = useState<IncidentReport | null>(null);
 
-  // Audit history tab state
-  const [auditHistory, setAuditHistory] = useState<AuditHistoryEntry[]>([]);
-  const [auditHistoryLoading, setAuditHistoryLoading] = useState(false);
-
   const openIncidentsCount = useMemo(() => {
     return incidents.filter((i) => i.status === 'open').length;
   }, [incidents]);
@@ -111,24 +106,6 @@ export const SupervisorConsole: React.FC<SupervisorConsoleProps> = ({
     window.addEventListener('gappy_open_incident_tab', handleOpenIncidentTab);
     return () => window.removeEventListener('gappy_open_incident_tab', handleOpenIncidentTab);
   }, []);
-
-  useEffect(() => {
-    if (activeTab === 'audit-history' && auditHistory.length === 0) {
-      const ids = operationalWorkers.map(w => w.id);
-      setAuditHistoryLoading(true);
-      fetchAuditHistory(ids)
-        .then((entries) => {
-          // Enrich with worker name
-          const enriched = entries.map(e => ({
-            ...e,
-            workerName: operationalWorkers.find(w => w.id === e.workerId)?.name ?? e.workerId,
-          }));
-          setAuditHistory(enriched);
-        })
-        .catch(() => {})
-        .finally(() => setAuditHistoryLoading(false));
-    }
-  }, [activeTab, operationalWorkers]);
 
   const handleUpdateIncidentStatus = async (incidentId: string, newStatus: IncidentReport['status']) => {
     setUpdatingIncidentId(incidentId);
@@ -189,49 +166,6 @@ export const SupervisorConsole: React.FC<SupervisorConsoleProps> = ({
     const { ExecutivePDFReportGenerator } = await import('../lib/pdfReportService');
     ExecutivePDFReportGenerator.generateExecutiveReport(operationalWorkers, 'Supervisor Logistik');
   };
-
-  const auditHistoryColumns = useMemo<DataTableColumn<AuditHistoryEntry>[]>(() => [
-    {
-      key: 'workerName',
-      header: 'Nama Worker',
-      sortable: true,
-      render: (entry) => <span className="font-semibold text-white">{entry.workerName ?? entry.workerId}</span>,
-    },
-    {
-      key: 'bibScore',
-      header: 'BIB Score',
-      sortable: true,
-      render: (entry) => {
-        const scoreColor =
-          entry.bibScore >= 90 ? 'text-emerald-400' :
-          entry.bibScore >= 80 ? 'text-indigo-400' :
-          entry.bibScore >= 70 ? 'text-amber-400' : 'text-rose-400';
-        return <span className={`font-black font-mono ${scoreColor}`}>{entry.bibScore.toFixed(1)}</span>;
-      },
-    },
-    {
-      key: 'totalPoints',
-      header: 'Total Poin',
-      sortable: true,
-      render: (entry) => <span className="text-amber-300 font-bold font-mono">{entry.totalPoints.toLocaleString()}</span>,
-    },
-    {
-      key: 'recordedAt',
-      header: 'Tanggal Audit',
-      sortable: true,
-      render: (entry) => (
-        <span className="text-zinc-400">
-          {new Date(entry.recordedAt).toLocaleDateString('id-ID', {
-            day: 'numeric',
-            month: 'short',
-            year: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit',
-          })}
-        </span>
-      ),
-    },
-  ], []);
 
   // Filtered incidents
   const filteredIncidents = useMemo(() => {
@@ -618,35 +552,14 @@ export const SupervisorConsole: React.FC<SupervisorConsoleProps> = ({
         </React.Suspense>
       )}
 
-      {/* ─ AUDIT HISTORY TAB ─ */}
+      {/* ─ AUDIT HISTORY & MONTHLY BATCH TAB ─ */}
       {activeTab === 'audit-history' && (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <History className="w-4 h-4 text-indigo-400" /> Riwayat Skor Audit
-              </h3>
-              <p className="text-[11px] text-zinc-500 mt-0.5">{auditHistory.length} entri · 200 terbaru</p>
-            </div>
-          </div>
-
-          {auditHistoryLoading ? (
-            <div className="flex justify-center py-12"><Loader2 className="w-6 h-6 text-zinc-500 animate-spin" /></div>
-          ) : (
-            <CustomDataTable
-              columns={auditHistoryColumns}
-              data={auditHistory}
-              searchPlaceholder="Cari nama worker atau ID..."
-              searchFields={['workerName', 'workerId']}
-              defaultSortKey="recordedAt"
-              defaultSortDir="desc"
-              pageSizeOptions={[10, 25, 50, 100]}
-              exportFileName="Riwayat_Skor_Audit_BIB"
-              getRowId={(entry) => entry.id}
-              emptyMessage="Belum ada riwayat skor audit tersimpan."
-            />
-          )}
-        </div>
+        <React.Suspense fallback={<SkeletonLoader />}>
+          <AuditHistoryBatchPanel
+            workers={operationalWorkers}
+            title="Riwayat Sesi Audit & Rekap Bulanan Manpower"
+          />
+        </React.Suspense>
       )}
 
       {/* ─ RETRAINING MONITORING TAB ─ */}

@@ -40,6 +40,7 @@ const DisciplinaryPanel = lazyWithRetry(() => import('./DisciplinaryPanel').then
 const Audit5sPanel = lazyWithRetry(() => import('./Audit5sPanel').then(m => ({ default: m.Audit5sPanel })));
 const SystemConfigPanel = lazyWithRetry(() => import('./SystemConfigPanel').then(m => ({ default: m.SystemConfigPanel })));
 const DataMaintenancePanel = lazyWithRetry(() => import('./DataMaintenancePanel').then(m => ({ default: m.DataMaintenancePanel })));
+const AuditHistoryBatchPanel = lazyWithRetry(() => import('./AuditHistoryBatchPanel').then(m => ({ default: m.AuditHistoryBatchPanel })));
 
 // Backward compatibility alias for lazy reward panel
 const AdminRewardManagerSection = AdminRewardCatalogPanel;
@@ -68,7 +69,8 @@ type AdminTab =
   | 'reports'
   | 'iso-compliance'
   | 'disciplinary'
-  | 'audit-5s';
+  | 'audit-5s'
+  | 'audit-history';
 
 interface AdminConsoleProps {
   workers: WorkerProfile[];
@@ -158,6 +160,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       groupLabel: 'PERFORMANSI & REWARD',
       tabs: [
         { key: 'reports', label: 'Laporan Audit Eksekutif', icon: FileText },
+        { key: 'audit-history', label: 'Riwayat Audit Bulanan', icon: History },
         { key: 'iso-compliance', label: 'Kepatuhan ISO & SMK3', icon: FileCheck, badge: 4 },
         { key: 'audit-5s', label: 'Audit Standar 5R / 5S', icon: CheckCircle2 },
         { key: 'rewards', label: 'Katalog Reward', icon: ShoppingBag, badge: rewardCatalog.length },
@@ -375,6 +378,12 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
         )}
 
         {activeTab === 'reports' && <ExecutiveReportPanel workers={workers} />}
+        {activeTab === 'audit-history' && (
+          <AuditHistoryBatchPanel
+            workers={workers}
+            title="Rekap Penilaian Bulanan Seluruh Manpower (Batch)"
+          />
+        )}
         {activeTab === 'iso-compliance' && (
           <AdminIsoCompliancePanel
             workers={workers}

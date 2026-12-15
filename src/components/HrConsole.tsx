@@ -7,7 +7,8 @@ import {
   Search,
   GraduationCap,
   HelpCircle,
-  Loader2
+  Loader2,
+  History
 } from 'lucide-react';
 import { WorkerProfile } from '../types/assessment';
 import { RoleEntity } from '../domain/RoleEntity';
@@ -36,6 +37,9 @@ const CompetencyGapAnalysisModal = lazyWithRetry(() =>
 const TrainingMonitoringPanel = lazyWithRetry(() =>
   import('./TrainingMonitoringPanel').then((m) => ({ default: m.TrainingMonitoringPanel }))
 );
+const AuditHistoryBatchPanel = lazyWithRetry(() =>
+  import('./AuditHistoryBatchPanel').then((m) => ({ default: m.AuditHistoryBatchPanel }))
+);
 
 interface HrConsoleProps {
   workers: WorkerProfile[];
@@ -44,7 +48,7 @@ interface HrConsoleProps {
   onOpenMatrixAudit?: (worker: WorkerProfile) => void;
 }
 
-type HrTab = 'competency' | 'retraining' | 'sop-curriculum' | 'quiz-bank' | 'disciplinary' | 'reports';
+type HrTab = 'competency' | 'audit-history' | 'retraining' | 'sop-curriculum' | 'quiz-bank' | 'disciplinary' | 'reports';
 
 export const HrConsole: React.FC<HrConsoleProps> = ({
   workers = [],
@@ -155,6 +159,18 @@ export const HrConsole: React.FC<HrConsoleProps> = ({
         >
           <Users className="w-3.5 h-3.5" />
           <span>Evaluasi Matriks & Kompetensi BIB</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('audit-history')}
+          className={`flex items-center gap-2 px-4 py-2 rounded-xl font-bold text-xs transition shrink-0 ${
+            activeTab === 'audit-history'
+              ? 'bg-purple-600 text-white shadow-md shadow-purple-600/20'
+              : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white border border-zinc-800'
+          }`}
+        >
+          <History className="w-3.5 h-3.5" />
+          <span>Riwayat &amp; Tren Bulanan</span>
         </button>
 
         <button
@@ -356,6 +372,13 @@ export const HrConsole: React.FC<HrConsoleProps> = ({
               />
             </div>
           </div>
+        )}
+
+        {activeTab === 'audit-history' && (
+          <AuditHistoryBatchPanel
+            workers={operationalWorkers}
+            title="Rekap Penilaian Bulanan & Tren Kompetensi (HR)"
+          />
         )}
 
         {activeTab === 'retraining' && (

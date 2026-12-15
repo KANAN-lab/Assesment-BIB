@@ -28,6 +28,9 @@ const OnboardingModal = lazyWithRetry(() => import('./components/OnboardingModal
 import { PerformanceSummaryCard } from './components/PerformanceSummaryCard';
 const WorkerCompetencyModal = lazyWithRetry(() => import('./components/WorkerCompetencyModal').then(m => ({ default: m.WorkerCompetencyModal })));
 const BibScoreInfoModal = lazyWithRetry(() => import('./components/BibScoreInfoModal').then(m => ({ default: m.BibScoreInfoModal })));
+const AuditReportCardModal = lazyWithRetry(() => import('./components/AuditReportCardModal').then(m => ({ default: m.AuditReportCardModal })));
+import type { AuditSessionSaveMeta } from './components/CompetencyAuditModal';
+import { recordCompetencyAuditSession, fetchWorkerAuditSessions } from './lib/auditSessionService';
 const WorkerIncidentHistory = lazyWithRetry(() => import('./components/WorkerIncidentHistory').then(m => ({ default: m.WorkerIncidentHistory })));
 const KudoWall = lazyWithRetry(() => import('./components/KudoWall').then(m => ({ default: m.KudoWall })));
 import { IsoComplianceBanner } from './components/IsoComplianceBanner';
@@ -86,7 +89,7 @@ import { cleanExistingLocalStorageQuota } from './lib/storageSanitizer';
 import { AuthSessionService } from './lib/authSessionService';
 import { getTodayWibDateString } from './lib/dateUtils';
 
-import { WorkerProfile, RewardItem, RewardHistory, AuditInput, LeaderboardEntry, ScoreHistoryEntry, TierType, Announcement, WorkerBadge, Badge, IncidentReport, SystemRole } from './types/assessment';
+import { WorkerProfile, RewardItem, RewardHistory, AuditInput, LeaderboardEntry, ScoreHistoryEntry, TierType, Announcement, WorkerBadge, Badge, IncidentReport, SystemRole, CompetencyAuditSession } from './types/assessment';
 import { RoleEntity } from './domain/RoleEntity';
 import { WorkerEntity } from './domain/WorkerEntity';
 import { SystemConfigService } from './domain/SystemConfigService';
@@ -122,7 +125,12 @@ export const App: React.FC = () => {
   const [showShiftHandoverModal, setShowShiftHandoverModal] = useState(false);
   const [showKaizenModal, setShowKaizenModal] = useState(false);
   const [showHistoryCenterModal, setShowHistoryCenterModal] = useState(false);
-  const [historyCenterInitialTab, setHistoryCenterInitialTab] = useState<'ledger' | 'kaizen' | 'incidents' | 'disciplinary' | 'handovers' | 'kudos' | 'rewards' | 'sop'>('ledger');
+  const [historyCenterInitialTab, setHistoryCenterInitialTab] = useState<'ledger' | 'audits' | 'kaizen' | 'incidents' | 'disciplinary' | 'handovers' | 'kudos' | 'rewards' | 'sop'>('ledger');
+  const [workerAuditSessions, setWorkerAuditSessions] = useState<CompetencyAuditSession[]>([]);
+  const [selectedAuditCard, setSelectedAuditCard] = useState<{
+    session: CompetencyAuditSession;
+    previous: CompetencyAuditSession | null;
+  } | null>(null);
   const [showDigitalIdModal, setShowDigitalIdModal] = useState(false);
   const [showWorkerSioModal, setShowWorkerSioModal] = useState(false);
   const [showBibInfoModal, setShowBibInfoModal] = useState(false);
@@ -232,6 +240,11 @@ export const App: React.FC = () => {
       setRedemptionHistory(history);
       setMatrixInitialScores(competencyScores);
       setScoreHistory(scoresHist);
+
+      // Muat arsip sesi penilaian resmi untuk grafik tren interaktif & kartu rapor pribadi
+      fetchWorkerAuditSessions(effectiveWorker.id, { limit: 120 })
+        .then((res) => setWorkerAuditSessions(res.sessions))
+        .catch(() => {});
 
       // Load announcements & badges & unacknowledged handovers
       fetchAnnouncements(true).then(setAnnouncements).catch(() => {});
@@ -453,6 +466,7 @@ export const App: React.FC = () => {
         showDigitalIdModal ||
         showWorkerSioModal ||
         showBibInfoModal ||
+        selectedAuditCard !== null ||
         showCompetencyModal ||
         showSopModal ||
         matrixAuditWorker
@@ -1110,7 +1124,8 @@ export const App: React.FC = () => {
     calculatedBehavior: number,
     calculatedBenchmark: number,
     calculatedIntegrity?: number,
-    integrityDetail?: string
+    integrityDetail?: string,
+    auditMeta?: AuditSessionSaveMeta
   ): Promise<boolean> => {
     if (!matrixAuditWorker) return false;
     const workerId = matrixAuditWorker.id;
@@ -1125,6 +1140,37 @@ export const App: React.FC = () => {
         calculatedIntegrity,
         integrityDetail
       );
+
+      // Rekam snapshot arsip sesi audit resmi (non-blocking, aman walau tabel belum dimigrasi)
+      const effIntegrity =
+        typeof calculatedIntegrity === 'number' && !isNaN(calculatedIntegrity)
+          ? Math.max(0, Math.min(100, Math.round(calculatedIntegrity)))
+          : Number(targetWorker.bibScores?.integrity ?? 100);
+      const effBibTotal = Number(
+        (calculatedBehavior * 0.35 + effIntegrity * 0.30 + calculatedBenchmark * 0.35).toFixed(2)
+      );
+      recordCompetencyAuditSession({
+        worker: targetWorker,
+        auditorId: currentWorker?.id,
+        auditorName: currentWorker ? `${currentWorker.name} (${currentWorker.role})` : 'Pengawas Operasional',
+        bibBehavior: calculatedBehavior,
+        bibIntegrity: effIntegrity,
+        bibBenchmark: calculatedBenchmark,
+        bibTotalScore: effBibTotal,
+        matrixScoreAchieved: auditMeta?.matrixScoreAchieved ?? 0,
+        matrixScoreMax: auditMeta?.matrixScoreMax ?? 0,
+        matrixPercentage: auditMeta?.matrixPercentage ?? calculatedBehavior,
+        integrityRatings: auditMeta?.integrityRatings ?? null,
+        activeSanctionPenalty: auditMeta?.activeSanctionPenalty ?? 0,
+        integrityNotes: integrityDetail,
+        categorySummaries: auditMeta?.categorySummaries ?? null,
+        itemScores: scores,
+        supervisorNotes: auditMeta?.supervisorNotes,
+      }).then((savedSession) => {
+        if (savedSession && currentWorker && currentWorker.id === workerId) {
+          setWorkerAuditSessions((prev) => [savedSession, ...prev]);
+        }
+      }).catch(() => {});
 
       // Bersihkan draft audit lokal begitu penyimpanan ke server sukses
       try {
@@ -1565,9 +1611,20 @@ export const App: React.FC = () => {
               <LeaderboardSection entries={leaderboard} currentWorkerId={currentWorker.id} />
             </div>
 
-            {/* Score History 30-Day Trend Chart */}
+            {/* Score History Trend Chart (Klik titik tren / tanggal -> Kartu Hasil Penilaian) */}
             <React.Suspense fallback={<div className="card h-56 animate-pulse bg-zinc-900/50 border-zinc-800/60" />}>
-              <ScoreHistoryChart history={scoreHistory} currentBibScore={currentWorker.bibScores.totalScore} />
+              <ScoreHistoryChart
+                history={scoreHistory}
+                currentBibScore={currentWorker.bibScores.totalScore}
+                auditSessions={workerAuditSessions}
+                onSelectSession={(session, previous) =>
+                  setSelectedAuditCard({ session, previous: previous ?? null })
+                }
+                onOpenFullAuditHistory={() => {
+                  setHistoryCenterInitialTab('audits');
+                  setShowHistoryCenterModal(true);
+                }}
+              />
             </React.Suspense>
 
             {/* Reward Marketplace */}
@@ -1782,6 +1839,14 @@ export const App: React.FC = () => {
           <BibScoreInfoModal
             worker={currentWorker}
             onClose={() => setShowBibInfoModal(false)}
+          />
+        )}
+
+        {selectedAuditCard && (
+          <AuditReportCardModal
+            session={selectedAuditCard.session}
+            previousSession={selectedAuditCard.previous}
+            onClose={() => setSelectedAuditCard(null)}
           />
         )}
 
