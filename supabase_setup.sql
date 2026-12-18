@@ -1178,11 +1178,11 @@ BEGIN
     quiz_score = p_quiz_score,
     updated_at = now();
 
+  -- Konsep BIB 30/30/40: selesai SOP hanya memberi Poin Prestasi (dan otomatis
+  -- menaikkan pilar Behavior via aplikasi), TIDAK mengubah Benchmark (100% murni Audit Matriks).
   UPDATE workers
   SET total_points = total_points + v_points,
       prestige_points = COALESCE(prestige_points, 0) + v_points,
-      bib_benchmark = LEAST(100.0, bib_benchmark + 2.5),
-      bib_total_score = ROUND(((bib_behavior * 0.35) + (bib_integrity * 0.30) + (LEAST(100.0, bib_benchmark + 2.5) * 0.35))::numeric, 2),
       updated_at = now()
   WHERE id = p_worker_id;
 

@@ -404,6 +404,29 @@ export const SystemConfigPanel: React.FC<SystemConfigPanelProps> = ({ currentAdm
             );
           })}
         </div>
+
+        <div className="pt-3 mt-2 border-t border-zinc-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div className="text-xs font-bold text-white">Target Hari Aktif Pilar Behavior BIB (per 30 Hari)</div>
+            <p className="text-[11px] text-zinc-400 mt-0.5">
+              Acuan skor Behavior 100% dari aktivitas Pre-Shift &amp; Kuis di PDA/Kiosk. Default <b className="text-zinc-200">20 hari</b> untuk pola 4 grup 24 jam (OFF-3-2-1 ≈ 22,5 shift/bulan dengan toleransi cuti &amp; Shift 3).
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <input
+              type="number"
+              min={1}
+              max={31}
+              value={config.behaviorTargetWorkDays ?? 20}
+              onChange={(e) => {
+                const v = Math.max(1, Math.min(31, Number(e.target.value) || 20));
+                handleChange('behaviorTargetWorkDays', v);
+              }}
+              className="w-20 bg-zinc-950 border border-zinc-700 rounded-xl px-3 py-1.5 text-center text-xs font-mono font-bold text-emerald-400 focus:outline-none focus:border-emerald-500"
+            />
+            <span className="text-xs text-zinc-400 font-semibold">Hari / 30 Hr</span>
+          </div>
+        </div>
       </div>
 
       {/* ─── GRID: DYNAMIC POINTS CONFIGURATION ─── */}

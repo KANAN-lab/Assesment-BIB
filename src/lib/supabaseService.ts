@@ -1525,13 +1525,15 @@ export async function signUpWorker(
     role: finalRole,
     division: division,
     avatar: `https://ui-avatars.com/api/?name=${encodeURIComponent(name.trim())}&background=0D9488&color=fff&bold=true`,
-    streak_days: 1,
+    streak_days: 0,
     total_points: 100,
+    operational_points: 0,
+    prestige_points: 100,
     tier: 'Novice Operational',
-    bib_behavior: 80,
-    bib_integrity: 85,
-    bib_benchmark: 80,
-    bib_total_score: 81.5,
+    bib_behavior: 0,
+    bib_integrity: 0,
+    bib_benchmark: 0,
+    bib_total_score: 0,
     status: initialStatus,
   };
 
@@ -1636,9 +1638,11 @@ export async function saveWorkerCompetencyScores(
     const integrity =
       typeof calculatedBibIntegrity === 'number' && !isNaN(calculatedBibIntegrity)
         ? Math.max(0, Math.min(100, Math.round(calculatedBibIntegrity)))
-        : Number(currentWorker.bib_integrity) || 100;
-    const newTotal = Number(
-      (calculatedBibBehavior * 0.35 + integrity * 0.30 + calculatedBibBenchmark * 0.35).toFixed(2)
+        : Number(currentWorker.bib_integrity) || 0;
+    const newTotal = WorkerEntity.calculateBibTotal(
+      calculatedBibBehavior,
+      integrity,
+      calculatedBibBenchmark
     );
 
     const { error: updateErr } = await supabase
@@ -3127,15 +3131,15 @@ export async function createWorkerProfile(input: CreateWorkerProfileInput): Prom
     role: input.role,
     division: input.division,
     avatar: avatarUrl,
-    streak_days: 1,
+    streak_days: 0,
     total_points: 100,
     operational_points: 0,
     prestige_points: 100,
     tier: 'Novice Operational',
-    bib_behavior: 85,
-    bib_integrity: 90,
-    bib_benchmark: 85,
-    bib_total_score: 86.5,
+    bib_behavior: 0,
+    bib_integrity: 0,
+    bib_benchmark: 0,
+    bib_total_score: 0,
     daily_quiz_completed: false,
     pre_shift_checklist_done: false,
     status: input.status || 'active',

@@ -27,9 +27,11 @@ export interface PpeCategoryConfig {
 }
 
 export interface SystemConfig {
-  // 1. Audit Cooldown Policy
+  // 1. Audit Cooldown Policy & BIB Behavior Target
   auditFrequencyDays: number; // e.g. 7 (weekly), 14 (bi-weekly), 30 (monthly), 1 (daily)
   auditFrequencyLabel: string;
+  /** Target hari kerja aktif per 30 hari untuk skor Behavior 100% (default 20 — pola 4 grup 24 jam OFF-3-2-1). */
+  behaviorTargetWorkDays: number;
 
   // 2. Kuis Harian, Pre-Shift & SOP
   dailyQuizRewardPoints: number;         // e.g. 50 PTS
@@ -422,9 +424,10 @@ export class SystemConfigService {
 
   public static getDefaultConfig(): SystemConfig {
     return {
-      // 1. Audit Cooldown
+      // 1. Audit Cooldown & BIB Behavior Target
       auditFrequencyDays: 7,
       auditFrequencyLabel: '1x / Minggu',
+      behaviorTargetWorkDays: 20,
 
       // 2. Kuis, Pre-Shift & SOP
       dailyQuizRewardPoints: 50,

@@ -289,7 +289,7 @@ export const AuditHistoryBatchPanel: React.FC<AuditHistoryBatchPanelProps> = ({
       },
       {
         key: 'bibBehavior',
-        header: 'B (35%)',
+        header: 'B (30%)',
         sortable: true,
         align: 'center',
         render: (s) => <span className="font-mono text-zinc-300">{s.bibBehavior.toFixed(0)}</span>,
@@ -303,7 +303,7 @@ export const AuditHistoryBatchPanel: React.FC<AuditHistoryBatchPanelProps> = ({
       },
       {
         key: 'bibBenchmark',
-        header: 'Bn (35%)',
+        header: 'Bn (40%)',
         sortable: true,
         align: 'center',
         render: (s) => <span className="font-mono text-amber-300">{s.bibBenchmark.toFixed(0)}</span>,

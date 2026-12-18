@@ -30,17 +30,18 @@ export class WorkerEntity {
   }
 
   public static calculateBibTotal(behavior: number, integrity: number, benchmark: number): number {
-    const weighted = (behavior * 0.35) + (integrity * 0.30) + (benchmark * 0.35);
+    const weighted = (behavior * 0.30) + (integrity * 0.30) + (benchmark * 0.40);
     return Math.round(weighted * 10) / 10;
   }
 
-  // Kriteria tunggal "Sudah Audit Matriks Resmi" (bukan sekadar baca 1 SOP Benchmark 2.5)
+  // Kriteria tunggal "Sudah Audit Matriks Resmi" (Benchmark kini 100% murni dari Audit Matriks 54 item,
+  // sedangkan Behavior otomatis dari Pre-Shift/Kuis/SOP sehingga tidak lagi dipakai sebagai tanda audit resmi)
   public static isOfficiallyAudited(
     worker: Pick<WorkerProfile, 'bibScores' | 'competencyAuditScores'>
   ): boolean {
     return (
-      (worker.bibScores?.behavior ?? 0) > 0 ||
-      Boolean(worker.competencyAuditScores && Object.keys(worker.competencyAuditScores).length > 0)
+      Boolean(worker.competencyAuditScores && Object.keys(worker.competencyAuditScores).length > 0) ||
+      (worker.bibScores?.benchmark ?? 0) > 0
     );
   }
 

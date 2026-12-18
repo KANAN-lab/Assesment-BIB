@@ -131,12 +131,12 @@ export const WorkerCompetencyModal: React.FC<WorkerCompetencyModalProps> = ({
                 Komposisi Skor BIB ({worker.bibScores.totalScore.toFixed(1)} / 100)
               </span>
               <span className="text-[10px] font-mono text-zinc-400">
-                Rumus: (B × 35%) + (I × 30%) + (Bn × 35%)
+                Rumus: (B × 30%) + (I × 30%) + (Bn × 40%)
               </span>
             </div>
             <div className="grid grid-cols-3 gap-2 text-center">
               <div className="bg-zinc-900 border border-zinc-800/80 rounded-lg px-2.5 py-1.5">
-                <div className="text-[9px] font-bold uppercase text-zinc-500">Behavior (35%)</div>
+                <div className="text-[9px] font-bold uppercase text-zinc-500">Behavior (30%)</div>
                 <div className="text-xs font-black font-mono text-emerald-400">{(worker.bibScores.behavior ?? 0).toFixed(1)}</div>
               </div>
               <div className="bg-zinc-900 border border-zinc-800/80 rounded-lg px-2.5 py-1.5">
@@ -144,7 +144,7 @@ export const WorkerCompetencyModal: React.FC<WorkerCompetencyModalProps> = ({
                 <div className="text-xs font-black font-mono text-cyan-400">{(worker.bibScores.integrity ?? 0).toFixed(1)}</div>
               </div>
               <div className="bg-zinc-900 border border-zinc-800/80 rounded-lg px-2.5 py-1.5">
-                <div className="text-[9px] font-bold uppercase text-zinc-500">Benchmark (35%)</div>
+                <div className="text-[9px] font-bold uppercase text-zinc-500">Benchmark (40%)</div>
                 <div className="text-xs font-black font-mono text-amber-400">{(worker.bibScores.benchmark ?? 0).toFixed(1)}</div>
               </div>
             </div>

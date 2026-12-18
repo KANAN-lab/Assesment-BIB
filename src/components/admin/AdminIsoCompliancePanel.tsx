@@ -117,7 +117,7 @@ export const ISO_CLAUSE_CATALOG: IsoClauseMapping[] = [
     category: 'Mutu (Quality)',
     systemModule: 'Matriks Audit Kompetensi & Kuis Harian',
     targetTab: 'matrix',
-    digitalEvidence: 'Pengukuran objektif Behavior (35%), Integrity (30%), Benchmark (35%), audit berkala supervisor, dan uji pemahaman SOP.',
+    digitalEvidence: 'Pengukuran objektif Behavior (30% PDA/SOP), Integrity (30% 4 indikator & SP), Benchmark (40% matriks 54 item riil 0–100), audit berkala supervisor, dan uji pemahaman SOP.',
     complianceLevel: 'Memenuhi Penuh (100%)',
     badgeColor: 'text-cyan-400 bg-cyan-500/10 border-cyan-500/30',
     description: 'Mekanisme evaluasi kompetensi tenaga kerja yang terukur, transparan, dan terhubung dengan program pengembangan.',

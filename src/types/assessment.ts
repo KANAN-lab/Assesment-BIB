@@ -15,9 +15,9 @@ export interface TierConfig {
 }
 
 export interface BibScores {
-  behavior: number;   // Max 100 (Weight: 35%)
-  integrity: number;  // Max 100 (Weight: 30%)
-  benchmark: number;  // Max 100 (Weight: 35%)
+  behavior: number;   // Max 100 (Weight: 30% — Otomatis dari Pre-Shift, Kuis & SOP)
+  integrity: number;  // Max 100 (Weight: 30% — 4 Indikator Universal − Penalti Sanksi Aktif)
+  benchmark: number;  // Max 100 (Weight: 40% — 100% Murni Audit Matriks 54 Item, Nilai Riil)
   totalScore: number; // Weighted average (0-100)
 }
 

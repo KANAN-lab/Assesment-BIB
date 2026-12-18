@@ -169,9 +169,25 @@ export const AuditReportCardModal: React.FC<AuditReportCardModalProps> = ({
   }, [activeSession.itemScores, roleKey]);
 
   const grade = getGradeMeta(activeSession.bibTotalScore);
-  const bContrib = (activeSession.bibBehavior * 0.35).toFixed(2);
-  const iContrib = (activeSession.bibIntegrity * 0.30).toFixed(2);
-  const bnContrib = (activeSession.bibBenchmark * 0.35).toFixed(2);
+  // Deteksi bobot arsip (rumus baru 30/30/40 vs arsip historis lama 35/30/35) agar kontribusi selalu cocok dengan total
+  const diffNew = Math.abs(
+    activeSession.bibTotalScore -
+      (activeSession.bibBehavior * 0.30 + activeSession.bibIntegrity * 0.30 + activeSession.bibBenchmark * 0.40)
+  );
+  const diffLegacy = Math.abs(
+    activeSession.bibTotalScore -
+      (activeSession.bibBehavior * 0.35 + activeSession.bibIntegrity * 0.30 + activeSession.bibBenchmark * 0.35)
+  );
+  const isLegacyWeights = diffLegacy + 0.15 < diffNew;
+  const wB = isLegacyWeights ? 0.35 : 0.30;
+  const wI = 0.30;
+  const wBn = isLegacyWeights ? 0.35 : 0.40;
+  const wBLabel = isLegacyWeights ? '35%' : '30%';
+  const wBnLabel = isLegacyWeights ? '35%' : '40%';
+
+  const bContrib = (activeSession.bibBehavior * wB).toFixed(2);
+  const iContrib = (activeSession.bibIntegrity * wI).toFixed(2);
+  const bnContrib = (activeSession.bibBenchmark * wBn).toFixed(2);
 
   const handleExportPdf = async () => {
     if (exportingPdf) return;
@@ -232,7 +248,13 @@ export const AuditReportCardModal: React.FC<AuditReportCardModalProps> = ({
         startY: 60,
         head: [['PILAR BIB', 'BOBOT', 'SKOR', 'KONTRIBUSI', 'KETERANGAN']],
         body: [
-          ['Behavior (Kompetensi Matriks)', '35%', activeSession.bibBehavior.toFixed(1), `+${bContrib}`, `Pencapaian matriks ${activeSession.matrixPercentage.toFixed(0)}%`],
+          [
+            isLegacyWeights ? 'Behavior (Kompetensi Matriks — Arsip Lama)' : 'Behavior (Kebiasaan PDA/Kiosk & SOP)',
+            wBLabel,
+            activeSession.bibBehavior.toFixed(1),
+            `+${bContrib}`,
+            isLegacyWeights ? `Pencapaian matriks ${activeSession.matrixPercentage.toFixed(0)}%` : 'Pre-Shift (40%) + Kuis Safety (30%) + Modul SOP (30%)',
+          ],
           [
             'Integrity (Integritas Universal)',
             '30%',
@@ -240,7 +262,13 @@ export const AuditReportCardModal: React.FC<AuditReportCardModalProps> = ({
             `+${iContrib}`,
             activeSession.integrityNotes || (activeSession.activeSanctionPenalty > 0 ? `Penalti sanksi aktif -${activeSession.activeSanctionPenalty}` : '4 Indikator Universal'),
           ],
-          ['Benchmark (Standar Peran & SOP)', '35%', activeSession.bibBenchmark.toFixed(1), `+${bnContrib}`, 'Kesesuaian target standar peran'],
+          [
+            'Benchmark (Standar Kompetensi Matriks)',
+            wBnLabel,
+            activeSession.bibBenchmark.toFixed(1),
+            `+${bnContrib}`,
+            `Pencapaian matriks riil ${activeSession.matrixPercentage.toFixed(0)}%`,
+          ],
         ],
         theme: 'grid',
         headStyles: { fillColor: [15, 23, 42], textColor: 255, fontSize: 8 },
@@ -418,7 +446,7 @@ export const AuditReportCardModal: React.FC<AuditReportCardModalProps> = ({
               <div className="p-3 rounded-xl bg-zinc-900/80 border border-zinc-800 space-y-1">
                 <div className="flex items-center justify-between">
                   <span className="text-[10px] font-bold uppercase text-zinc-400 flex items-center gap-1">
-                    <BarChart3 className="w-3.5 h-3.5 text-emerald-400" /> Behavior (35%)
+                    <BarChart3 className="w-3.5 h-3.5 text-emerald-400" /> Behavior ({wBLabel})
                   </span>
                   <span className="text-[10px] font-mono text-zinc-500">+{bContrib}</span>
                 </div>
@@ -444,7 +472,7 @@ export const AuditReportCardModal: React.FC<AuditReportCardModalProps> = ({
               <div className="p-3 rounded-xl bg-zinc-900/80 border border-zinc-800 space-y-1">
                 <div className="flex items-center justify-between">
                   <span className="text-[10px] font-bold uppercase text-zinc-400 flex items-center gap-1">
-                    <Target className="w-3.5 h-3.5 text-amber-400" /> Benchmark (35%)
+                    <Target className="w-3.5 h-3.5 text-amber-400" /> Benchmark ({wBnLabel})
                   </span>
                   <span className="text-[10px] font-mono text-zinc-500">+{bnContrib}</span>
                 </div>

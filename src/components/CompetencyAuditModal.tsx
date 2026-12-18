@@ -2,7 +2,9 @@ import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react'
 import { createPortal } from 'react-dom';
 import { WorkerProfile, CompetencyItem, ScoringRule, AuditIntegrityRatingsSnapshot, AuditCategorySummarySnapshot } from '../types/assessment';
 import { matrixEngine } from '../domain/CompetencyMatrixEngine';
+import { WorkerEntity } from '../domain/WorkerEntity';
 import { SystemConfigService } from '../domain/SystemConfigService';
+import { computeWorkerBehaviorScore, type BehaviorScoreBreakdown } from '../lib/bibBehaviorService';
 import { DisciplinaryService, VIOLATION_META } from '../lib/disciplinaryService';
 import { DisciplinaryActionEntity, ViolationLevel } from '../types/disciplinary';
 import { safeLocalStorageGetItem, safeLocalStorageSetItem } from '../lib/storageSanitizer';
@@ -189,6 +191,27 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
   const [backdateExpiredMidSession, setBackdateExpiredMidSession] = useState<boolean>(false);
   const [selectedAuditDate, setSelectedAuditDate] = useState<string>(todayWib);
   const [backdateReason, setBackdateReason] = useState<string>('');
+  const [manualBackdateBehavior, setManualBackdateBehavior] = useState<string>('');
+
+  // ─── Behavior Otomatis (Bobot 30% BIB: Pre-Shift 40% + Kuis 30% + SOP 30%) ───
+  const [autoBehavior, setAutoBehavior] = useState<BehaviorScoreBreakdown | null>(null);
+  const [loadingBehavior, setLoadingBehavior] = useState<boolean>(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoadingBehavior(true);
+    computeWorkerBehaviorScore(worker, { referenceDateWib: selectedAuditDate })
+      .then((res) => {
+        if (!cancelled) setAutoBehavior(res);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoadingBehavior(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [worker.id, worker.role, worker.division, selectedAuditDate]);
 
   const loadBackdateLock = useCallback(async () => {
     if (!isSuperuser) return;
@@ -521,19 +544,27 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
     onClose();
   }, [onClose, persistDraftNow]);
 
-  // Proyeksi live 3 pilar BIB (Behavior 35%, Integrity 30%, Benchmark 35%)
-  const projectedBehavior = useMemo(
-    () => Math.min(100, Math.max(60, Math.round(percentage))),
-    [percentage]
-  );
+  // Proyeksi live 3 pilar BIB (Behavior 30% PDA/SOP, Integrity 30% Rubrik-SP, Benchmark 40% Matriks Riil 0–100)
+  const projectedBehavior = useMemo(() => {
+    if (isUsingBackdate && manualBackdateBehavior.trim() !== '') {
+      const parsed = Number(manualBackdateBehavior);
+      if (Number.isFinite(parsed)) {
+        return Math.min(100, Math.max(0, Math.round(parsed)));
+      }
+    }
+    if (autoBehavior) return autoBehavior.score;
+    return Math.min(100, Math.max(0, Math.round(Number(worker.bibScores?.behavior ?? 0))));
+  }, [isUsingBackdate, manualBackdateBehavior, autoBehavior, worker.bibScores?.behavior]);
+
   const projectedBenchmark = useMemo(
-    () => (percentage >= 100 ? 100 : Math.min(100, Math.max(60, Math.round(percentage * 0.95 + 4)))),
+    () => Math.min(100, Math.max(0, Math.round(percentage))),
     [percentage]
   );
+
   const projectedTotalBib = useMemo<number | null>(
     () =>
       finalIntegrityScore !== null
-        ? Number((projectedBehavior * 0.35 + finalIntegrityScore * 0.30 + projectedBenchmark * 0.35).toFixed(1))
+        ? WorkerEntity.calculateBibTotal(projectedBehavior, finalIntegrityScore, projectedBenchmark)
         : null,
     [projectedBehavior, finalIntegrityScore, projectedBenchmark]
   );
@@ -815,6 +846,7 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
                     type="button"
                     onClick={() => {
                       setSelectedAuditDate(todayWib);
+                      setManualBackdateBehavior('');
                       setValidationError(null);
                     }}
                     className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[11px] font-bold text-zinc-300 transition"
@@ -826,7 +858,7 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
             </div>
 
             {isUsingBackdate ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 items-center pt-1 border-t border-amber-500/20">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 items-center pt-1 border-t border-amber-500/20">
                 <input
                   type="text"
                   maxLength={200}
@@ -838,9 +870,24 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
                   placeholder="Alasan backdate (wajib, mis. Susulan input penilaian bulan Okt 2026)"
                   className="w-full bg-zinc-950 border border-amber-500/40 rounded-lg px-3 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400"
                 />
+                <div className="flex items-center gap-2">
+                  <label className="text-[10px] font-bold text-amber-200 whitespace-nowrap" htmlFor="backdate-behavior-override">
+                    Behavior Manual (0–100):
+                  </label>
+                  <input
+                    id="backdate-behavior-override"
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={manualBackdateBehavior}
+                    onChange={(e) => setManualBackdateBehavior(e.target.value)}
+                    placeholder={`Auto (${autoBehavior?.score ?? 0})`}
+                    className="w-24 bg-zinc-950 border border-amber-500/40 rounded-lg px-2 py-1 text-xs font-mono text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400"
+                  />
+                </div>
                 <p className="text-[11px] text-amber-200/85 leading-snug">
                   Arsip dicatat ke periode <b className="font-mono text-amber-100">{selectedAuditDate.slice(0, 7)}</b>.
-                  Skor aktif pekerja saat ini <b>tidak ditimpa</b> jika sudah ada sesi audit yang lebih baru.
+                  Skor aktif pekerja <b>tidak ditimpa</b> jika sudah ada sesi lebih baru.
                 </p>
               </div>
             ) : backdateStatus?.active ? (
@@ -883,7 +930,7 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
                   <span className="text-base font-black text-amber-400">—</span>
                 )}
                 <span className="text-[10px] font-mono text-zinc-400">
-                  (B:{projectedBehavior} · I:{finalIntegrityScore !== null ? finalIntegrityScore : 'Belum diisi'} · Bn:{projectedBenchmark})
+                  (B 30%:{projectedBehavior} · I 30%:{finalIntegrityScore !== null ? finalIntegrityScore : 'Belum diisi'} · Bn 40%:{projectedBenchmark})
                 </span>
               </div>
             </div>
@@ -928,6 +975,28 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
                   : 'Simpan Audit Matrix'}
             </span>
           </button>
+        </div>
+
+        {/* Behavior Otomatis Strip (Bobot 30% BIB dari Log PDA/Kiosk & SOP) */}
+        <div className="border-b border-zinc-800 bg-zinc-950/70 px-6 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="font-bold text-white">Behavior Otomatis (Bobot 30%):</span>
+            <span className="font-mono font-black px-2 py-0.5 rounded-md border bg-emerald-500/10 text-emerald-300 border-emerald-500/30">
+              {loadingBehavior ? '…' : `${projectedBehavior} / 100`}
+            </span>
+            {isUsingBackdate && manualBackdateBehavior.trim() !== '' ? (
+              <span className="text-[11px] text-amber-300 font-semibold">
+                Override manual Backdate (log periode: {autoBehavior?.score ?? 0})
+              </span>
+            ) : autoBehavior ? (
+              <span className="text-[11px] text-zinc-400 font-mono">
+                Pre-Shift {autoBehavior.checklistDays}/{autoBehavior.targetWorkDays} hr (40%) · Kuis {autoBehavior.quizDays}/{autoBehavior.targetWorkDays} hr (30%) · SOP {autoBehavior.sopCompleted}/{autoBehavior.sopTotal} (30%)
+              </span>
+            ) : null}
+          </div>
+          <span className="text-[10px] text-zinc-500 font-mono">
+            Benchmark (40%) = 100% Matriks Riil ({projectedBenchmark}/100)
+          </span>
         </div>
 
         {/* Universal 4-Indicator Integrity Evaluation Strip (Berlaku adil untuk seluruh 9 role) */}

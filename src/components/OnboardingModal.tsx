@@ -25,7 +25,7 @@ const STEPS = [
   {
     icon: <Award className="w-8 h-8 text-amber-400" />,
     title: '3. Pahami Skor BIB & Kumpulkan Poin',
-    desc: 'Skor BIB (0–100) dihitung dari Behavior 35% (audit matriks), Integrity 30% (4 indikator disiplin & bebas sanksi K3), dan Benchmark 35% (standar peran & SOP). Kumpulkan juga Poin (PTS) untuk naik Tier & tukar Reward.',
+    desc: 'Skor BIB (0–100 nilai riil) dihitung dari Behavior 30% (rutinitas Pre-Shift, Kuis & SOP di PDA/Kiosk), Integrity 30% (4 indikator disiplin & bebas sanksi K3), dan Benchmark 40% (100% Audit Matriks jabatan). Kumpulkan juga Poin (PTS) untuk naik Tier & tukar Reward.',
     badge: 'Skor BIB & Rewards',
     color: 'border-amber-500/30 bg-amber-950/30',
   },

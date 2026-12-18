@@ -1,8 +1,10 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Award, ShieldCheck, BarChart3, Target, HelpCircle, CheckCircle2, Info } from 'lucide-react';
 import type { WorkerProfile } from '../types/assessment';
 import { WorkerEntity } from '../domain/WorkerEntity';
+import { SystemConfigService } from '../domain/SystemConfigService';
+import { computeWorkerBehaviorScore, type BehaviorScoreBreakdown } from '../lib/bibBehaviorService';
 
 interface BibScoreInfoModalProps {
   worker: WorkerProfile;
@@ -18,6 +20,20 @@ const GRADE_SCALE = [
 
 export const BibScoreInfoModal: React.FC<BibScoreInfoModalProps> = ({ worker, onClose }) => {
   const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const [behaviorDetail, setBehaviorDetail] = useState<BehaviorScoreBreakdown | null>(null);
+  const targetDays = SystemConfigService.getConfig().behaviorTargetWorkDays || 20;
+
+  useEffect(() => {
+    let cancelled = false;
+    computeWorkerBehaviorScore(worker)
+      .then((res) => {
+        if (!cancelled) setBehaviorDetail(res);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [worker.id, worker.role, worker.division]);
 
   useEffect(() => {
     document.body.style.overflow = 'hidden';
@@ -39,9 +55,9 @@ export const BibScoreInfoModal: React.FC<BibScoreInfoModalProps> = ({ worker, on
   const totalScore = Number(worker.bibScores?.totalScore ?? 0);
   const isAudited = WorkerEntity.isOfficiallyAudited(worker);
 
-  const behaviorContrib = Number((behavior * 0.35).toFixed(2));
+  const behaviorContrib = Number((behavior * 0.30).toFixed(2));
   const integrityContrib = Number((integrity * 0.30).toFixed(2));
-  const benchmarkContrib = Number((benchmark * 0.35).toFixed(2));
+  const benchmarkContrib = Number((benchmark * 0.40).toFixed(2));
 
   const statusBadge = !isAudited
     ? { text: 'Belum Diaudit Resmi', cls: 'bg-zinc-800 text-zinc-300 border-zinc-700' }
@@ -56,14 +72,16 @@ export const BibScoreInfoModal: React.FC<BibScoreInfoModalProps> = ({ worker, on
   const pillars = [
     {
       code: 'B',
-      name: 'Behavior (Perilaku & Kompetensi Kerja)',
-      weight: '35%',
+      name: 'Behavior (Kebiasaan Kerja Aman & SOP)',
+      weight: '30%',
       score: behavior,
       contrib: behaviorContrib,
       icon: BarChart3,
       accent: 'text-emerald-400',
       barColor: 'bg-emerald-500',
-      source: 'Hasil penilaian Audit Matriks Kompetensi sesuai peran oleh Pengawas/Supervisor (skala 60–100 setelah diaudit).',
+      source: behaviorDetail
+        ? `Otomatis dari aktivitas PDA/Kiosk (30 hari, target ${behaviorDetail.targetWorkDays} hari kerja): Pre-Shift ${behaviorDetail.checklistDays}/${behaviorDetail.targetWorkDays} hr (40%) · Kuis Safety ${behaviorDetail.quizDays}/${behaviorDetail.targetWorkDays} hr (30%) · Modul SOP Role ${behaviorDetail.sopCompleted}/${behaviorDetail.sopTotal} (30%).`
+        : `Otomatis dari aktivitas PDA/Kiosk (target ${targetDays} hari kerja/30 hari): Pre-Shift Checklist (40%) + Kuis Safety Harian (30%) + Penyelesaian Modul SOP Role (30%).`,
     },
     {
       code: 'I',
@@ -78,14 +96,14 @@ export const BibScoreInfoModal: React.FC<BibScoreInfoModalProps> = ({ worker, on
     },
     {
       code: 'Bn',
-      name: 'Benchmark (Standar Peran & Kepatuhan SOP)',
-      weight: '35%',
+      name: 'Benchmark (Standar Kompetensi Jabatan)',
+      weight: '40%',
       score: benchmark,
       contrib: benchmarkContrib,
       icon: Target,
       accent: 'text-amber-400',
       barColor: 'bg-amber-500',
-      source: 'Konsistensi pencapaian terhadap standar target peran (100% matriks = Benchmark 100) ditambah progres penyelesaian modul SOP K3.',
+      source: '100% murni dari hasil Audit Matriks Kompetensi 54 item sesuai peran oleh Pengawas/HR (nilai riil 0–100 tanpa floor).',
     },
   ];
 
@@ -162,7 +180,7 @@ export const BibScoreInfoModal: React.FC<BibScoreInfoModalProps> = ({ worker, on
               <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/25 text-amber-200 text-[11px] flex items-start gap-2">
                 <Info className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                 <span>
-                  Profil ini <strong>belum menjalani Audit Matriks resmi</strong> oleh Pengawas (Behavior masih 0). Setelah diaudit, ketiga pilar BIB akan terisi dan dihitung otomatis.
+                  Profil ini <strong>belum menjalani Audit Matriks resmi</strong> oleh Pengawas (Benchmark masih 0). Setelah diaudit, ketiga pilar BIB akan terisi penuh secara otomatis.
                 </span>
               </div>
             )}
@@ -171,10 +189,10 @@ export const BibScoreInfoModal: React.FC<BibScoreInfoModalProps> = ({ worker, on
             <div className="p-3 rounded-lg bg-zinc-900/90 border border-zinc-800 font-mono text-[11px] text-zinc-300 space-y-1">
               <div className="text-[10px] font-sans font-bold uppercase tracking-wider text-zinc-500">Rumus Perhitungan</div>
               <div className="text-zinc-200">
-                Skor BIB = (Behavior × 35%) + (Integrity × 30%) + (Benchmark × 35%)
+                Skor BIB = (Behavior × 30%) + (Integrity × 30%) + (Benchmark × 40%)
               </div>
               <div className="text-emerald-300">
-                = ({behavior.toFixed(0)} × 0.35) + ({integrity.toFixed(0)} × 0.30) + ({benchmark.toFixed(0)} × 0.35)
+                = ({behavior.toFixed(0)} × 0.30) + ({integrity.toFixed(0)} × 0.30) + ({benchmark.toFixed(0)} × 0.40)
                 {' = '}
                 {behaviorContrib.toFixed(2)} + {integrityContrib.toFixed(2)} + {benchmarkContrib.toFixed(2)}
                 {' = '}

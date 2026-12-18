@@ -38,6 +38,7 @@ import {
   formatBackdateAuditNote,
 } from './lib/auditSessionService';
 import { DataMaintenanceService } from './lib/dataMaintenanceService';
+import { syncWorkerAutoBehavior } from './lib/bibBehaviorService';
 const WorkerIncidentHistory = lazyWithRetry(() => import('./components/WorkerIncidentHistory').then(m => ({ default: m.WorkerIncidentHistory })));
 const KudoWall = lazyWithRetry(() => import('./components/KudoWall').then(m => ({ default: m.KudoWall })));
 import { IsoComplianceBanner } from './components/IsoComplianceBanner';
@@ -956,8 +957,16 @@ export const App: React.FC = () => {
           setTierUpData({ oldTier: oldWorker.tier, newTier: res.newTier, pointsAwarded: res.pointsEarned });
         }
       }
+      const syncedBeh = await syncWorkerAutoBehavior(currentWorker).catch(() => null);
+      if (syncedBeh) {
+        setCurrentWorker((prev) =>
+          prev
+            ? { ...prev, bibScores: { ...prev.bibScores, behavior: syncedBeh.behavior, totalScore: syncedBeh.totalScore } }
+            : null
+        );
+      }
       // Insert score history snapshot
-      await insertScoreHistory(currentWorker.id, currentWorker.bibScores.totalScore, newTotal).catch(() => {});
+      await insertScoreHistory(currentWorker.id, syncedBeh?.totalScore ?? currentWorker.bibScores.totalScore, newTotal).catch(() => {});
       const [lb, scoresHist] = await Promise.all([
         fetchLeaderboard(),
         fetchScoreHistory(currentWorker.id).catch(() => []),
@@ -1003,7 +1012,15 @@ export const App: React.FC = () => {
       if (res?.pointsEarned && oldWorker.tier !== res.newTier) {
         setTierUpData({ oldTier: oldWorker.tier, newTier: res.newTier, pointsAwarded: res.pointsEarned });
       }
-      await insertScoreHistory(currentWorker.id, currentWorker.bibScores.totalScore, newTotal).catch(() => {});
+      const syncedBeh = await syncWorkerAutoBehavior(currentWorker).catch(() => null);
+      if (syncedBeh) {
+        setCurrentWorker((prev) =>
+          prev
+            ? { ...prev, bibScores: { ...prev.bibScores, behavior: syncedBeh.behavior, totalScore: syncedBeh.totalScore } }
+            : null
+        );
+      }
+      await insertScoreHistory(currentWorker.id, syncedBeh?.totalScore ?? currentWorker.bibScores.totalScore, newTotal).catch(() => {});
       const [lb, scoresHist] = await Promise.all([
         fetchLeaderboard(),
         fetchScoreHistory(currentWorker.id).catch(() => []),
@@ -1181,9 +1198,11 @@ export const App: React.FC = () => {
     const effIntegrity =
       typeof calculatedIntegrity === 'number' && !isNaN(calculatedIntegrity)
         ? Math.max(0, Math.min(100, Math.round(calculatedIntegrity)))
-        : Number(targetWorker.bibScores?.integrity ?? 100);
-    const effBibTotal = Number(
-      (calculatedBehavior * 0.35 + effIntegrity * 0.30 + calculatedBenchmark * 0.35).toFixed(2)
+        : Number(targetWorker.bibScores?.integrity ?? 0);
+    const effBibTotal = WorkerEntity.calculateBibTotal(
+      calculatedBehavior,
+      effIntegrity,
+      calculatedBenchmark
     );
 
     if (isBackdated && rawBackdate) {
@@ -2068,9 +2087,10 @@ export const App: React.FC = () => {
             workerRole={currentWorker.role}
             initialModuleCode={initialSopModuleCode}
             onClose={handleCloseSopModal}
-            onRewardEarned={(points, message) => {
+            onRewardEarned={async () => {
               if (currentWorker) {
-                loadDataForWorker(currentWorker.id);
+                await syncWorkerAutoBehavior(currentWorker).catch(() => null);
+                refreshLiveDataSilently(currentWorker.id);
               }
             }}
           />
