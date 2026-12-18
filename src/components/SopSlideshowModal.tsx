@@ -24,10 +24,17 @@ import {
   FileText,
   Image as ImageIcon,
   ExternalLink,
+  Lock,
 } from 'lucide-react';
-import { SopModule, SopSlide } from '../types/sop';
+import { SopModule, SopSlide, SopCompletionMeta } from '../types/sop';
 import { formatGoogleDriveImageUrl, getGoogleDriveImageFallbackUrls } from '../lib/googleDriveService';
 import { SystemConfigService } from '../domain/SystemConfigService';
+import { lazyWithRetry } from '../lib/lazyWithRetry';
+import { SopAssessmentRunner, SopAssessmentResult } from './SopAssessmentRunner';
+
+const SopPdfCanvasViewer = lazyWithRetry(() =>
+  import('./SopPdfCanvasViewer').then((m) => ({ default: m.SopPdfCanvasViewer }))
+);
 
 interface SopInteractiveImageCanvasProps {
   imageUrl?: string;
@@ -179,14 +186,21 @@ interface SopSlideshowModalProps {
   module: SopModule;
   isAlreadyCompleted?: boolean;
   workerId: string;
+  workerName?: string;
   onClose: () => void;
-  onComplete: (sopId: string, timeSpentSeconds: number, quizScore: number) => Promise<void> | void;
+  onComplete: (
+    sopId: string,
+    timeSpentSeconds: number,
+    quizScore: number,
+    meta?: SopCompletionMeta
+  ) => Promise<void> | void;
 }
 
 export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
   module,
   isAlreadyCompleted = false,
-  workerId: _workerId,
+  workerId,
+  workerName,
   onClose,
   onComplete,
 }) => {
@@ -214,6 +228,22 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
   const [spotFound, setSpotFound] = useState(false);
   const [spotTimer, setSpotTimer] = useState(25);
   const [spotRevealed, setSpotRevealed] = useState(false);
+
+  // PDF View-Only & Pre/Post-Test States
+  const [pdfCompletedSlides, setPdfCompletedSlides] = useState<Record<string, boolean>>({});
+  const [preTestResults, setPreTestResults] = useState<Record<string, SopAssessmentResult>>({});
+  const [postTestResults, setPostTestResults] = useState<Record<string, SopAssessmentResult>>({});
+
+  const watermarkStamp = useMemo(() => {
+    const nowWib = new Date().toLocaleDateString('id-ID', {
+      timeZone: 'Asia/Jakarta',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+    const labelName = (workerName || 'Pekerja').trim();
+    return `${labelName} (${workerId}) · ${nowWib}`;
+  }, [workerName, workerId]);
 
   // Audio Voiceover (TTS) Persistent Mode & Engine Refs
   const [voiceoverMode, setVoiceoverMode] = useState(false);
@@ -245,6 +275,32 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
   const totalSlides = effectiveSlides.length;
   const currentSlide: SopSlide = effectiveSlides[currentSlideIndex] || effectiveSlides[0] || fallbackSlides[0];
   const isLastSlide = currentSlideIndex === totalSlides - 1;
+
+  // Hitung syarat kunci kemajuan untuk PDF View-Only, Pre-Test, & Post-Test
+  const isPdfSlideLocked = Boolean(
+    currentSlide.slideType === 'document_reader' &&
+      (currentSlide.documentConfig?.storagePath || currentSlide.documentConfig?.documentUrl) &&
+      currentSlide.documentConfig?.requireReadAllPages !== false &&
+      !isAlreadyCompleted &&
+      !pdfCompletedSlides[currentSlide.id]
+  );
+  const isPreTestSlideLocked = Boolean(
+    currentSlide.slideType === 'pre_test' &&
+      (currentSlide.assessment?.questions?.length || 0) > 0 &&
+      !preTestResults[currentSlide.id]
+  );
+  const isPostTestSlideLocked = Boolean(
+    currentSlide.slideType === 'post_test' &&
+      (currentSlide.assessment?.questions?.length || 0) > 0 &&
+      !postTestResults[currentSlide.id]?.passed
+  );
+  const isSlideAdvanceBlocked = isPdfSlideLocked || isPreTestSlideLocked || isPostTestSlideLocked;
+
+  const latestPreTestScore = useMemo(() => {
+    const vals = Object.values(preTestResults);
+    if (vals.length === 0) return null;
+    return Math.round(vals.reduce((sum, r) => sum + r.score, 0) / vals.length);
+  }, [preTestResults]);
 
   // Stop current speech playback and clean heartbeat timer
   const stopSpeech = useCallback(() => {
@@ -535,7 +591,7 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
     document.body.style.overflow = 'hidden';
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'ArrowRight' || e.key === 'Space') {
-        if (speedrunTimer === 0 && !isLastSlide) {
+        if (speedrunTimer === 0 && !isLastSlide && !isSlideAdvanceBlocked) {
           setCurrentSlideIndex((prev) => Math.min(totalSlides - 1, prev + 1));
         }
       } else if (e.key === 'ArrowLeft') {
@@ -550,11 +606,11 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
       document.body.style.overflow = 'unset';
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [speedrunTimer, isLastSlide, totalSlides, onClose]);
+  }, [speedrunTimer, isLastSlide, isSlideAdvanceBlocked, totalSlides, onClose]);
 
   // Handle Next / Previous
   const handleNext = () => {
-    if (speedrunTimer > 0) return;
+    if (speedrunTimer > 0 || isSlideAdvanceBlocked) return;
     if (currentSlideIndex < totalSlides - 1) {
       setCurrentSlideIndex((prev) => prev + 1);
     }
@@ -590,11 +646,33 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
 
   // Handle Completion
   const handleFinalCompletion = async () => {
-    if (isCompleting) return;
+    if (isCompleting || isSlideAdvanceBlocked) return;
     setIsCompleting(true);
     const timeSpent = Math.max(30, Math.round((Date.now() - startTimeRef.current) / 1000));
+
+    const preVals = Object.values(preTestResults);
+    const postVals = Object.values(postTestResults);
+    const preTestScore =
+      preVals.length > 0
+        ? Math.round(preVals.reduce((sum, r) => sum + r.score, 0) / preVals.length)
+        : undefined;
+    const postTestScore =
+      postVals.length > 0
+        ? Math.round(postVals.reduce((sum, r) => sum + r.score, 0) / postVals.length)
+        : undefined;
+    const postTestAttempts =
+      postVals.length > 0
+        ? postVals.reduce((sum, r) => sum + r.attempts, 0)
+        : 1;
+    const effectiveScore = postTestScore ?? 100;
+
+    const meta: SopCompletionMeta | undefined =
+      preTestScore !== undefined || postTestScore !== undefined
+        ? { preTestScore, postTestScore, postTestAttempts }
+        : undefined;
+
     try {
-      await onComplete(module.id, timeSpent, 100);
+      await onComplete(module.id, timeSpent, effectiveScore, meta);
       onClose();
     } catch (err) {
       console.error('Error completing SOP:', err);
@@ -1037,28 +1115,51 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
             </div>
           )}
 
-          {/* ─── FORMAT 8: document_reader (PDF / Presentation Smart Viewer) ─── */}
+          {/* ─── FORMAT 8: document_reader (PDF View-Only Canvas / Legacy Image) ─── */}
           {currentSlide.slideType === 'document_reader' && (
             <div className="space-y-3 bg-zinc-900 border border-zinc-800 rounded-xl p-4">
-              <div className="flex items-center justify-between text-xs pb-2 border-b border-zinc-800">
-                <span className="font-bold text-white flex items-center gap-1.5">
-                  <FileText className="w-4 h-4 text-blue-400" />
-                  {currentSlide.documentConfig?.fileName || 'Dokumen SOP Resmi'}
-                </span>
-                {currentSlide.documentConfig?.currentPage && (
-                  <span className="text-zinc-400 text-[10px]">
-                    Hal {currentSlide.documentConfig.currentPage} / {currentSlide.documentConfig.totalPdfPages || 1}
-                  </span>
-                )}
-              </div>
+              {currentSlide.documentConfig?.storagePath || currentSlide.documentConfig?.documentUrl ? (
+                <React.Suspense
+                  fallback={
+                    <div className="py-12 text-center text-xs text-zinc-400">
+                      Menyiapkan tampilan dokumen PDF terproteksi...
+                    </div>
+                  }
+                >
+                  <SopPdfCanvasViewer
+                    storagePath={currentSlide.documentConfig?.storagePath}
+                    documentUrl={currentSlide.documentConfig?.documentUrl}
+                    fileName={currentSlide.documentConfig?.fileName || currentSlide.title}
+                    watermarkLabel={watermarkStamp}
+                    requireReadAllPages={currentSlide.documentConfig?.requireReadAllPages !== false && !isAlreadyCompleted}
+                    onAllPagesViewed={() =>
+                      setPdfCompletedSlides((prev) => ({ ...prev, [currentSlide.id]: true }))
+                    }
+                  />
+                </React.Suspense>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between text-xs pb-2 border-b border-zinc-800">
+                    <span className="font-bold text-white flex items-center gap-1.5">
+                      <FileText className="w-4 h-4 text-blue-400" />
+                      {currentSlide.documentConfig?.fileName || 'Dokumen SOP Resmi'}
+                    </span>
+                    {currentSlide.documentConfig?.currentPage && (
+                      <span className="text-zinc-400 text-[10px]">
+                        Hal {currentSlide.documentConfig.currentPage} / {currentSlide.documentConfig.totalPdfPages || 1}
+                      </span>
+                    )}
+                  </div>
 
-              {currentSlide.imageUrl && (
-                <SopInteractiveImageCanvas
-                  imageUrl={currentSlide.imageUrl}
-                  alt={currentSlide.documentConfig?.fileName || 'Document page'}
-                  maxHeightClass="max-h-80"
-                  minHeightClass="min-h-[220px]"
-                />
+                  {currentSlide.imageUrl && (
+                    <SopInteractiveImageCanvas
+                      imageUrl={currentSlide.imageUrl}
+                      alt={currentSlide.documentConfig?.fileName || 'Document page'}
+                      maxHeightClass="max-h-80"
+                      minHeightClass="min-h-[220px]"
+                    />
+                  )}
+                </>
               )}
 
               {currentSlide.content && (
@@ -1069,6 +1170,29 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
               )}
             </div>
           )}
+
+          {/* ─── FORMAT 10 & 11: pre_test & post_test (Gamifikasi Evaluasi Multi-Soal) ─── */}
+          {(currentSlide.slideType === 'pre_test' || currentSlide.slideType === 'post_test') &&
+            currentSlide.assessment && (
+              <SopAssessmentRunner
+                mode={currentSlide.slideType}
+                slideId={currentSlide.id}
+                config={currentSlide.assessment}
+                preTestBaselineScore={latestPreTestScore}
+                previousResult={
+                  currentSlide.slideType === 'pre_test'
+                    ? preTestResults[currentSlide.id] || null
+                    : postTestResults[currentSlide.id] || null
+                }
+                onComplete={(res) => {
+                  if (currentSlide.slideType === 'pre_test') {
+                    setPreTestResults((prev) => ({ ...prev, [currentSlide.id]: res }));
+                  } else {
+                    setPostTestResults((prev) => ({ ...prev, [currentSlide.id]: res }));
+                  }
+                }}
+              />
+            )}
 
           {/* ─── FORMAT 5: decision_tree ─── */}
           {currentSlide.slideType === 'decision_tree' && currentSlide.decisionNodes && (
@@ -1178,7 +1302,7 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
           )}
 
           {/* ─── FORMAT DEFAULT / TEXT FALLBACK ─── */}
-          {!['step_instruction', 'dos_and_donts', 'safety_alert', 'interactive_hotspot', 'decision_tree', 'quiz_checkpoint'].includes(currentSlide.slideType) && (
+          {!['step_instruction', 'dos_and_donts', 'safety_alert', 'interactive_hotspot', 'decision_tree', 'quiz_checkpoint', 'document_reader', 'pre_test', 'post_test', 'interactive_simulator', 'spot_the_mistake'].includes(currentSlide.slideType) && (
             <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 text-xs text-zinc-300 leading-relaxed">
               {currentSlide.content}
             </div>
@@ -1253,20 +1377,30 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
               <button
                 onClick={handleFinalCompletion}
                 disabled={
-                  (currentSlide.slideType === 'quiz_checkpoint' && (!quizSubmitted || quizError)) || isCompleting
+                  (currentSlide.slideType === 'quiz_checkpoint' && (!quizSubmitted || quizError)) ||
+                  isSlideAdvanceBlocked ||
+                  isCompleting
                 }
                 className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:pointer-events-none text-white font-bold rounded-xl text-xs transition shadow-lg shadow-emerald-900/40 flex items-center gap-1.5"
               >
-                <Award className="w-4 h-4" />
-                <span>{isCompleting ? 'Menyimpan...' : `Selesaikan & Klaim +${SystemConfigService.getConfig().sopCompletionDefaultPoints || 50} PTS`}</span>
+                {isSlideAdvanceBlocked ? <Lock className="w-3.5 h-3.5" /> : <Award className="w-4 h-4" />}
+                <span>
+                  {isCompleting
+                    ? 'Menyimpan...'
+                    : isPostTestSlideLocked
+                    ? 'Lulus Post-Test untuk Klaim Poin'
+                    : isPdfSlideLocked
+                    ? 'Baca PDF s/d Halaman Terakhir'
+                    : `Selesaikan & Klaim +${SystemConfigService.getConfig().sopCompletionDefaultPoints || 50} PTS`}
+                </span>
               </button>
             ) : (
               <button
                 onClick={handleNext}
-                disabled={speedrunTimer > 0}
+                disabled={speedrunTimer > 0 || isSlideAdvanceBlocked}
                 className={`px-5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
-                  speedrunTimer > 0
-                    ? 'bg-zinc-800 text-zinc-500 cursor-not-allowed'
+                  speedrunTimer > 0 || isSlideAdvanceBlocked
+                    ? 'bg-zinc-800 text-zinc-400 cursor-not-allowed'
                     : 'bg-purple-600 hover:bg-purple-500 text-white shadow-lg shadow-purple-900/40'
                 }`}
               >
@@ -1274,6 +1408,21 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
                   <>
                     <Clock className="w-3.5 h-3.5 animate-spin" />
                     <span>Membaca ({speedrunTimer}s)</span>
+                  </>
+                ) : isPreTestSlideLocked ? (
+                  <>
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>Selesaikan Pre-Test Dahulu</span>
+                  </>
+                ) : isPostTestSlideLocked ? (
+                  <>
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>Lulus Post-Test Dahulu</span>
+                  </>
+                ) : isPdfSlideLocked ? (
+                  <>
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>Baca PDF s/d Halaman Terakhir</span>
                   </>
                 ) : (
                   <>

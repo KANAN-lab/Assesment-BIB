@@ -18,8 +18,9 @@ import {
   Play,
   Check,
   AlertTriangle,
+  Lock,
 } from 'lucide-react';
-import { SopModule, SopCategory, WorkerSopProgress } from '../types/sop';
+import { SopModule, SopCategory, WorkerSopProgress, SopCompletionMeta } from '../types/sop';
 import {
   fetchAllSopModules,
   fetchWorkerSopProgress,
@@ -108,9 +109,14 @@ export const SopLibraryModal: React.FC<SopLibraryModalProps> = ({
   }, [workerId, workerDivision, workerRole, onClose]);
 
   // Handle completion callback from slideshow reader
-  const handleCompleteModule = async (sopId: string, timeSpentSeconds: number, quizScore: number) => {
+  const handleCompleteModule = async (
+    sopId: string,
+    timeSpentSeconds: number,
+    quizScore: number,
+    meta?: SopCompletionMeta
+  ) => {
     try {
-      const res = await completeSopModule(workerId, sopId, timeSpentSeconds, quizScore);
+      const res = await completeSopModule(workerId, sopId, timeSpentSeconds, quizScore, meta);
       // Refresh progress
       const updatedProg = await fetchWorkerSopProgress(workerId);
       setProgressMap(updatedProg);
@@ -338,6 +344,11 @@ export const SopLibraryModal: React.FC<SopLibraryModalProps> = ({
                               <AlertTriangle className="w-2.5 h-2.5" /> Re-Training
                             </span>
                           )}
+                          {item.slides?.some((s) => s.slideType === 'document_reader' && s.documentConfig?.storagePath) && (
+                            <span className="bg-blue-950/80 text-blue-300 text-[9px] font-black px-1.5 py-0.5 rounded border border-blue-700/60 uppercase flex items-center gap-0.5">
+                              <Lock className="w-2.5 h-2.5" /> PDF
+                            </span>
+                          )}
                           {item.isMandatory && (
                             <span className="bg-amber-950/80 text-amber-300 text-[9px] font-black px-1.5 py-0.5 rounded border border-amber-800/60 uppercase">
                               Wajib
@@ -371,10 +382,18 @@ export const SopLibraryModal: React.FC<SopLibraryModalProps> = ({
                           <Clock className="w-3 h-3 text-zinc-500" />
                           ~{item.estimatedMinutes} menit baca
                         </span>
-                        <span className="font-bold text-amber-400 flex items-center gap-0.5">
-                          <Award className="w-3 h-3" />
-                          +{item.pointsReward} PTS
-                        </span>
+                        {progressMap[item.id]?.postTestScore !== undefined ? (
+                          <span className="font-bold text-emerald-400 font-mono text-[10px]">
+                            {progressMap[item.id]?.preTestScore !== undefined
+                              ? `Pre ${progressMap[item.id].preTestScore}% → Post ${progressMap[item.id].postTestScore}%`
+                              : `Post ${progressMap[item.id].postTestScore}%`}
+                          </span>
+                        ) : (
+                          <span className="font-bold text-amber-400 flex items-center gap-0.5">
+                            <Award className="w-3 h-3" />
+                            +{item.pointsReward} PTS
+                          </span>
+                        )}
                       </div>
 
                       <button
@@ -420,6 +439,7 @@ export const SopLibraryModal: React.FC<SopLibraryModalProps> = ({
             module={activeReadingModule}
             isAlreadyCompleted={progressMap[activeReadingModule.id]?.isCompleted}
             workerId={workerId}
+            workerName={_workerName}
             onClose={() => setActiveReadingModule(null)}
             onComplete={handleCompleteModule}
           />

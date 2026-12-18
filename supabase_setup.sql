@@ -1072,6 +1072,10 @@ CREATE TABLE IF NOT EXISTS worker_sop_progress (
   completed_at         TIMESTAMPTZ,
   points_awarded       BOOLEAN NOT NULL DEFAULT false,
   quiz_score           INTEGER DEFAULT 0,
+  pre_test_score       INTEGER DEFAULT NULL,
+  post_test_score      INTEGER DEFAULT NULL,
+  post_test_attempts   INTEGER NOT NULL DEFAULT 0,
+  learning_gain        INTEGER DEFAULT NULL,
   time_spent_seconds   INTEGER NOT NULL DEFAULT 0,
   bookmarked_slide_ids JSONB DEFAULT '[]'::jsonb,
   personal_notes       TEXT,
@@ -1113,12 +1117,29 @@ ON CONFLICT (id) DO UPDATE SET
   category = EXCLUDED.category,
   points_reward = EXCLUDED.points_reward;
 
--- RPC: Complete SOP Module & Atomic Award +50 PTS + BIB Benchmark Boost
+-- Private Bucket untuk Dokumen PDF SOP View-Only (Maks 15 MB, khusus PDF)
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES ('sop-documents', 'sop-documents', false, 15728640, ARRAY['application/pdf'])
+ON CONFLICT (id) DO UPDATE SET
+  public = false,
+  file_size_limit = 15728640,
+  allowed_mime_types = ARRAY['application/pdf'];
+
+DROP POLICY IF EXISTS "SOP Documents Bucket Access" ON storage.objects;
+CREATE POLICY "SOP Documents Bucket Access" ON storage.objects
+  FOR ALL TO public
+  USING (bucket_id = 'sop-documents')
+  WITH CHECK (bucket_id = 'sop-documents');
+
+-- RPC: Complete SOP Module & Atomic Award PTS + Pre/Post-Test Tracking
 CREATE OR REPLACE FUNCTION rpc_complete_sop_module(
   p_worker_id TEXT,
   p_sop_id TEXT,
   p_time_spent INTEGER DEFAULT 180,
-  p_quiz_score INTEGER DEFAULT 100
+  p_quiz_score INTEGER DEFAULT 100,
+  p_pre_test_score INTEGER DEFAULT NULL,
+  p_post_test_score INTEGER DEFAULT NULL,
+  p_post_test_attempts INTEGER DEFAULT 1
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -1131,7 +1152,14 @@ DECLARE
   v_already_completed BOOLEAN;
   v_worker_exists BOOLEAN;
   v_worker_name TEXT;
+  v_effective_score INTEGER := COALESCE(p_post_test_score, p_quiz_score, 100);
+  v_learning_gain INTEGER := NULL;
+  v_detail TEXT;
 BEGIN
+  IF p_pre_test_score IS NOT NULL AND p_post_test_score IS NOT NULL THEN
+    v_learning_gain := p_post_test_score - p_pre_test_score;
+  END IF;
+
   SELECT points_reward, title, code INTO v_points, v_sop_title, v_sop_code 
   FROM sop_modules WHERE id = p_sop_id;
   
@@ -1156,26 +1184,52 @@ BEGIN
   WHERE worker_id = p_worker_id AND sop_id = p_sop_id;
 
   IF v_already_completed = TRUE THEN
+    UPDATE worker_sop_progress
+    SET time_spent_seconds = worker_sop_progress.time_spent_seconds + GREATEST(p_time_spent, 0),
+        quiz_score = GREATEST(COALESCE(worker_sop_progress.quiz_score, 0), v_effective_score),
+        post_test_score = COALESCE(GREATEST(COALESCE(worker_sop_progress.post_test_score, 0), p_post_test_score), worker_sop_progress.post_test_score),
+        post_test_attempts = worker_sop_progress.post_test_attempts + GREATEST(COALESCE(p_post_test_attempts, 1), 1),
+        learning_gain = CASE
+          WHEN COALESCE(worker_sop_progress.pre_test_score, p_pre_test_score) IS NOT NULL
+               AND COALESCE(p_post_test_score, worker_sop_progress.post_test_score) IS NOT NULL
+          THEN GREATEST(COALESCE(worker_sop_progress.post_test_score, 0), COALESCE(p_post_test_score, 0))
+               - COALESCE(worker_sop_progress.pre_test_score, p_pre_test_score)
+          ELSE worker_sop_progress.learning_gain
+        END,
+        updated_at = now()
+    WHERE worker_id = p_worker_id AND sop_id = p_sop_id;
+
     RETURN jsonb_build_object(
       'success', true, 
       'already_completed', true, 
       'points_added', 0,
+      'pre_test_score', p_pre_test_score,
+      'post_test_score', p_post_test_score,
+      'learning_gain', v_learning_gain,
       'message', 'Modul SOP ini sudah pernah diselesaikan sebelumnya.'
     );
   END IF;
 
   INSERT INTO worker_sop_progress (
-    worker_id, sop_id, is_completed, completed_at, points_awarded, time_spent_seconds, quiz_score
+    worker_id, sop_id, is_completed, completed_at, points_awarded,
+    time_spent_seconds, quiz_score, pre_test_score, post_test_score,
+    post_test_attempts, learning_gain
   )
   VALUES (
-    p_worker_id, p_sop_id, true, now(), true, p_time_spent, p_quiz_score
+    p_worker_id, p_sop_id, true, now(), true,
+    GREATEST(p_time_spent, 0), v_effective_score, p_pre_test_score, p_post_test_score,
+    GREATEST(COALESCE(p_post_test_attempts, 1), 1), v_learning_gain
   )
   ON CONFLICT (worker_id, sop_id) DO UPDATE SET
     is_completed = true,
     completed_at = now(),
     points_awarded = true,
-    time_spent_seconds = worker_sop_progress.time_spent_seconds + p_time_spent,
-    quiz_score = p_quiz_score,
+    time_spent_seconds = worker_sop_progress.time_spent_seconds + GREATEST(p_time_spent, 0),
+    quiz_score = v_effective_score,
+    pre_test_score = COALESCE(worker_sop_progress.pre_test_score, p_pre_test_score),
+    post_test_score = COALESCE(p_post_test_score, worker_sop_progress.post_test_score),
+    post_test_attempts = worker_sop_progress.post_test_attempts + GREATEST(COALESCE(p_post_test_attempts, 1), 1),
+    learning_gain = COALESCE(v_learning_gain, worker_sop_progress.learning_gain),
     updated_at = now();
 
   -- Konsep BIB 30/30/40: selesai SOP hanya memberi Poin Prestasi (dan otomatis
@@ -1188,8 +1242,15 @@ BEGIN
 
   SELECT name INTO v_worker_name FROM workers WHERE id = p_worker_id;
 
+  v_detail := 'Menyelesaikan modul SOP: ' || v_sop_code || ' — ' || v_sop_title || ' (+' || v_points || ' PTS)';
+  IF p_pre_test_score IS NOT NULL AND p_post_test_score IS NOT NULL THEN
+    v_detail := v_detail || ' | Pre: ' || p_pre_test_score || '% → Post: ' || p_post_test_score || '%';
+  ELSIF p_post_test_score IS NOT NULL THEN
+    v_detail := v_detail || ' | Post-Test: ' || p_post_test_score || '%';
+  END IF;
+
   INSERT INTO activity_log (worker_id, worker_name, action, detail)
-  VALUES (p_worker_id, v_worker_name, 'sop_completed', 'Menyelesaikan modul SOP: ' || v_sop_code || ' — ' || v_sop_title || ' (+ ' || v_points || ' PTS)');
+  VALUES (p_worker_id, COALESCE(v_worker_name, 'Pekerja'), 'sop_completed', v_detail);
 
   RETURN jsonb_build_object(
     'success', true,

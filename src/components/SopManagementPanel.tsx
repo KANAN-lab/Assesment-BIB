@@ -33,6 +33,8 @@ import {
   Volume2,
   VolumeX,
   Scale,
+  Lock,
+  ClipboardCheck,
 } from 'lucide-react';
 import {
   SopModule,
@@ -44,12 +46,21 @@ import {
   SopHotspotPoint,
   SopStepItem,
   SopDoDontItem,
+  SopQuizQuestion,
 } from '../types/sop';
 import { fetchAllSopModules } from '../lib/sopService';
 import { supabase } from '../lib/supabaseClient';
 import { lazyWithRetry } from '../lib/lazyWithRetry';
 const SopSlideshowModal = lazyWithRetry(() => import('./SopSlideshowModal').then(m => ({ default: m.SopSlideshowModal })));
+const SopPdfCanvasViewer = lazyWithRetry(() => import('./SopPdfCanvasViewer').then(m => ({ default: m.SopPdfCanvasViewer })));
 import { uploadFileToGoogleDrive, formatGoogleDriveImageUrl, compressImageIfAppropriate } from '../lib/googleDriveService';
+import {
+  uploadSopPdf,
+  deleteSopPdf,
+  deleteSopModulePdfs,
+  extractModulePdfPaths,
+  formatPdfBytes,
+} from '../lib/sopPdfStorageService';
 import { safeLocalStorageSetItem, safeLocalStorageGetItem, sanitizeDataForStorage } from '../lib/storageSanitizer';
 import { SwalService } from '../domain/SwalService';
 
@@ -75,7 +86,9 @@ export const SopManagementPanel: React.FC<SopManagementPanelProps> = ({
   const [formFormat, setFormFormat] = useState<SopPresentationFormat>('micro_deck');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [isUploadingPdf, setIsUploadingPdf] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const originalPdfPathsRef = useRef<string[]>([]);
 
   // Basic Module Meta Fields
   const [formCode, setFormCode] = useState('');
@@ -250,40 +263,72 @@ export const SopManagementPanel: React.FC<SopManagementPanelProps> = ({
         },
       ]);
     } else if (format === 'document_reader') {
-      setFormCode(`SOP-DOC-${Math.floor(Math.random() * 90 + 10)}`);
-      setFormTitle('Dokumen SOP Resmi: Tanggap Darurat & Spill Kit');
-      setFormDesc('Modul dokumen digital instruksi penanganan tumpahan bahan kimia.');
-      setFormCategory('Tanggap Darurat & Lingkungan');
+      setFormCode(`SOP-PDF-${Math.floor(Math.random() * 90 + 10)}`);
+      setFormTitle('Dokumen SOP Resmi (PDF View-Only + Pre/Post-Test)');
+      setFormDesc('Modul dokumen PDF terproteksi (tanpa unduh, watermark otomatis) dilengkapi Pre-Test & Post-Test.');
+      setFormCategory('K3 & Safety');
       setEditingSlides([
         {
           id: `sl-${Date.now()}-1`,
           slideNumber: 1,
-          slideType: 'document_reader',
-          title: 'Halaman 1: Prosedur Isolasi Area Tumpahan',
-          subtitle: 'Berkas: SOP-Tanggap-Darurat-B3.pdf',
-          content: 'Langkah awal: Pasang safety cone, gunakan APD respirator kimia, dan bendung tumpahan menggunakan absorbent boom.',
-          audioNarrationText: 'Segera isolasi area dan gunakan perlengkapan Spill Kit sesuai instruksi lembar kerja.',
-          imageUrl: 'https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?auto=format&fit=crop&w=1200&q=80',
-          documentConfig: { fileName: 'SOP-Tanggap-Darurat-B3.pdf', currentPage: 1, totalPdfPages: 2, extractedSummaryText: 'Isolasi area tumpahan segera.' },
+          slideType: 'pre_test',
+          title: 'Pre-Test: Pemahaman Awal SOP',
+          subtitle: 'Ukur tingkat pemahaman awal sebelum membaca dokumen PDF',
+          assessment: {
+            instructions: 'Jawab pertanyaan berikut sesuai pemahaman Anda saat ini sebelum membaca dokumen resmi.',
+            questions: [
+              {
+                id: `pre-q-${Date.now()}-1`,
+                question: 'Apa langkah pertama yang wajib dilakukan sebelum memulai aktivitas kerja sesuai SOP ini?',
+                options: [
+                  'Memeriksa kelengkapan APD dan kondisi aman area kerja',
+                  'Langsung memulai pekerjaan tanpa pengecekan',
+                  'Menunggu akhir shift untuk melapor',
+                  'Mengabaikan instruksi standar keselamatan',
+                ],
+                correctAnswerIndex: 0,
+                explanation: 'Pemeriksaan APD dan keamanan area kerja adalah langkah wajib sebelum memulai pekerjaan.',
+              },
+            ],
+          },
         },
         {
           id: `sl-${Date.now()}-2`,
           slideNumber: 2,
-          slideType: 'quiz_checkpoint',
-          title: 'Evaluasi: Kepatuhan Spill Kit',
-          subtitle: 'Uji prosedur penanganan tumpahan',
-          quiz: {
-            id: `q-${Date.now()}`,
-            question: 'Di mana limbah absorbent bekas tumpahan oli/B3 wajib dibuang?',
-            options: [
-              'Drum khusus Limbah B3 berlabel resmi',
-              'Tempat sampah umum warna hijau',
-              'Dibiarkan di sudut gudang',
-              'Dibuang ke saluran air got',
+          slideType: 'document_reader',
+          title: 'Dokumen SOP Resmi (View-Only)',
+          subtitle: 'Unggah file PDF SOP pada panel di bawah',
+          content: 'Baca seluruh halaman dokumen SOP resmi berikut dengan saksama hingga halaman terakhir.',
+          documentConfig: {
+            fileName: '',
+            storagePath: '',
+            requireReadAllPages: true,
+          },
+        },
+        {
+          id: `sl-${Date.now()}-3`,
+          slideNumber: 3,
+          slideType: 'post_test',
+          title: 'Post-Test: Evaluasi Kelulusan SOP',
+          subtitle: 'Wajib lulus nilai minimum untuk klaim poin & menyelesaikan modul',
+          assessment: {
+            passingScore: 75,
+            allowRetry: true,
+            instructions: 'Jawab seluruh pertanyaan dengan benar berdasarkan dokumen PDF SOP yang baru saja Anda pelajari.',
+            questions: [
+              {
+                id: `post-q-${Date.now()}-1`,
+                question: 'Apa langkah pertama yang wajib dilakukan sebelum memulai aktivitas kerja sesuai SOP ini?',
+                options: [
+                  'Memeriksa kelengkapan APD dan kondisi aman area kerja',
+                  'Langsung memulai pekerjaan tanpa pengecekan',
+                  'Menunggu akhir shift untuk melapor',
+                  'Mengabaikan instruksi standar keselamatan',
+                ],
+                correctAnswerIndex: 0,
+                explanation: 'Pemeriksaan APD dan keamanan area kerja wajib dipenuhi sebelum operasi dimulai.',
+              },
             ],
-            correctAnswerIndex: 0,
-            explanation: 'Limbah B3 wajib dikumpulkan pada wadah drum tertutup berlabel khusus limbah B3 berizin.',
-            points: 50,
           },
         },
       ]);
@@ -551,6 +596,82 @@ export const SopManagementPanel: React.FC<SopManagementPanelProps> = ({
     e.target.value = '';
   };
 
+  // Upload / Replace file PDF SOP ke Supabase Private Storage ('sop-documents')
+  const handlePdfUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setIsUploadingPdf(true);
+    setFormError(null);
+    try {
+      const prevPath = editingSlides[activeSlideIndex]?.documentConfig?.storagePath;
+      // Jangan hapus prevPath langsung jika itu milik modul tersimpan (akan dibersihkan setelah Save sukses)
+      const isOriginalSavedPath = !!prevPath && originalPdfPathsRef.current.includes(prevPath);
+      const res = await uploadSopPdf(
+        file,
+        formCode || 'SOP-PDF',
+        isOriginalSavedPath ? undefined : prevPath
+      );
+
+      if (!res.success || !res.storagePath) {
+        setFormError(res.error || 'Gagal mengunggah dokumen PDF.');
+        onToast?.(`⚠️ ${res.error || 'Gagal mengunggah PDF.'}`);
+      } else {
+        handleUpdateActiveSlide({
+          subtitle: `Dokumen: ${res.fileName}`,
+          documentConfig: {
+            ...(editingSlides[activeSlideIndex]?.documentConfig || {}),
+            storagePath: res.storagePath,
+            fileName: res.fileName,
+            fileSizeBytes: res.fileSizeBytes,
+            requireReadAllPages: editingSlides[activeSlideIndex]?.documentConfig?.requireReadAllPages !== false,
+          },
+        });
+        onToast?.(`✓ Dokumen PDF "${res.fileName}" berhasil diunggah ke storage privat!`);
+      }
+    } catch (err: any) {
+      setFormError(err?.message || 'Gagal mengunggah PDF.');
+    } finally {
+      setIsUploadingPdf(false);
+      e.target.value = '';
+    }
+  };
+
+  // Hapus file PDF pada slide aktif (maintenance Admin & Trainer)
+  const handleRemoveSlidePdf = async () => {
+    const slide = editingSlides[activeSlideIndex];
+    const storagePath = slide?.documentConfig?.storagePath;
+    if (!storagePath) return;
+
+    const confirmed = await SwalService.confirm({
+      title: 'Hapus Dokumen PDF ini?',
+      text: `Berkas "${slide.documentConfig?.fileName || storagePath}" akan dilepas dari slide ini${
+        originalPdfPathsRef.current.includes(storagePath)
+          ? ' dan dihapus dari Storage saat Anda menyimpan modul.'
+          : ' dan langsung dihapus dari Storage.'
+      }`,
+      confirmButtonText: 'Ya, Hapus PDF',
+      isDestructive: true,
+    });
+    if (!confirmed) return;
+
+    // Jika file baru diunggah di sesi edit ini (belum tersimpan di DB), langsung hapus sekarang
+    if (!originalPdfPathsRef.current.includes(storagePath)) {
+      await deleteSopPdf(storagePath);
+    }
+
+    handleUpdateActiveSlide({
+      documentConfig: {
+        ...(slide.documentConfig || {}),
+        storagePath: '',
+        fileName: '',
+        fileSizeBytes: undefined,
+        totalPdfPages: undefined,
+      },
+    });
+    onToast?.('Berkas PDF berhasil dilepas dari slide.');
+  };
+
   const handleAddSlide = (type: SopSlideType) => {
     const newSlideNumber = editingSlides.length + 1;
     let newSlide: SopSlide;
@@ -638,6 +759,62 @@ export const SopManagementPanel: React.FC<SopManagementPanelProps> = ({
         alertLevel: 'critical',
         content: 'Wajib menghentikan pekerjaan (Stop Work Authority) jika ditemukan potensi bahaya di area kerja.',
       };
+    } else if (type === 'document_reader') {
+      newSlide = {
+        id: `sl-${Date.now()}-${newSlideNumber}`,
+        slideNumber: newSlideNumber,
+        slideType: 'document_reader',
+        title: `Dokumen PDF SOP #${newSlideNumber}`,
+        subtitle: 'Dokumen resmi View-Only (tanpa download)',
+        content: 'Pelajari seluruh isi dokumen SOP resmi berikut hingga halaman terakhir.',
+        documentConfig: {
+          storagePath: '',
+          fileName: '',
+          requireReadAllPages: true,
+        },
+      };
+    } else if (type === 'pre_test') {
+      newSlide = {
+        id: `sl-${Date.now()}-${newSlideNumber}`,
+        slideNumber: newSlideNumber,
+        slideType: 'pre_test',
+        title: `Pre-Test Pemahaman Awal #${newSlideNumber}`,
+        subtitle: 'Evaluasi baseline sebelum membaca materi',
+        assessment: {
+          instructions: 'Jawab sesuai pemahaman awal Anda sebelum mempelajari dokumen SOP.',
+          questions: [
+            {
+              id: `pre-q-${Date.now()}`,
+              question: 'Tuliskan pertanyaan Pre-Test #1 di sini...',
+              options: ['Pilihan A (Benar)', 'Pilihan B', 'Pilihan C', 'Pilihan D'],
+              correctAnswerIndex: 0,
+              explanation: 'Penjelasan jawaban benar.',
+            },
+          ],
+        },
+      };
+    } else if (type === 'post_test') {
+      newSlide = {
+        id: `sl-${Date.now()}-${newSlideNumber}`,
+        slideNumber: newSlideNumber,
+        slideType: 'post_test',
+        title: `Post-Test Evaluasi Kelulusan #${newSlideNumber}`,
+        subtitle: 'Wajib lulus nilai minimum untuk klaim poin SOP',
+        assessment: {
+          passingScore: 75,
+          allowRetry: true,
+          instructions: 'Jawab seluruh soal berikut untuk membuktikan pemahaman Anda terhadap SOP.',
+          questions: [
+            {
+              id: `post-q-${Date.now()}`,
+              question: 'Tuliskan pertanyaan Post-Test #1 di sini...',
+              options: ['Pilihan A (Benar)', 'Pilihan B', 'Pilihan C', 'Pilihan D'],
+              correctAnswerIndex: 0,
+              explanation: 'Penjelasan jawaban benar sesuai SOP.',
+            },
+          ],
+        },
+      };
     } else if (type === 'quiz_checkpoint') {
       newSlide = {
         id: `sl-${Date.now()}-${newSlideNumber}`,
@@ -719,6 +896,7 @@ export const SopManagementPanel: React.FC<SopManagementPanelProps> = ({
   // Open modal in Create mode
   const handleOpenCreateModal = () => {
     setEditingModuleId(null);
+    originalPdfPathsRef.current = [];
     setFormCode('');
     setFormTitle('');
     setFormDesc('');
@@ -752,6 +930,7 @@ export const SopManagementPanel: React.FC<SopManagementPanelProps> = ({
     setFormIsMandatory(!!item.isMandatory);
 
     const rawSlides = Array.isArray(item.slides) ? item.slides : [];
+    originalPdfPathsRef.current = extractModulePdfPaths(rawSlides);
     const clonedSlides: SopSlide[] = JSON.parse(JSON.stringify(rawSlides));
     setEditingSlides(
       clonedSlides.length > 0
@@ -825,6 +1004,30 @@ export const SopManagementPanel: React.FC<SopManagementPanelProps> = ({
           return;
         }
       }
+      if (sl.slideType === 'document_reader') {
+        const hasPdf = !!(sl.documentConfig?.storagePath || sl.documentConfig?.documentUrl || sl.imageUrl);
+        if (!hasPdf) {
+          setFormError(`Slide #${i + 1} (Dokumen PDF View-Only) belum memiliki berkas PDF yang diunggah.`);
+          setActiveSlideIndex(i);
+          return;
+        }
+      }
+      if (sl.slideType === 'pre_test' || sl.slideType === 'post_test') {
+        const qs = sl.assessment?.questions || [];
+        const label = sl.slideType === 'pre_test' ? 'Pre-Test' : 'Post-Test';
+        if (qs.length === 0) {
+          setFormError(`Slide #${i + 1} (${label}) wajib memiliki minimal 1 soal.`);
+          setActiveSlideIndex(i);
+          return;
+        }
+        for (let qIdx = 0; qIdx < qs.length; qIdx++) {
+          if (!qs[qIdx].question?.trim()) {
+            setFormError(`Slide #${i + 1} (${label}), Soal #${qIdx + 1} belum memiliki teks pertanyaan.`);
+            setActiveSlideIndex(i);
+            return;
+          }
+        }
+      }
 
       // Cegah penyimpanan URL lokal sementara (blob:) yang akan menjadi broken link setelah reload
       if (sl.imageUrl && sl.imageUrl.startsWith('blob:')) {
@@ -850,11 +1053,12 @@ export const SopManagementPanel: React.FC<SopManagementPanelProps> = ({
           description: formDesc.trim(),
           category: formCategory,
           difficulty: formDifficulty,
+          presentation_format: formFormat,
           target_divisions: formTargetDivs,
           target_roles: formTargetRoles,
           estimated_minutes: formEstMinutes,
           points_reward: formPoints,
-          badge_icon: formFormat === 'interactive_simulator' ? 'Smartphone' : formFormat === 'spot_the_mistake' ? 'ShieldAlert' : 'BookOpen',
+          badge_icon: formFormat === 'interactive_simulator' ? 'Smartphone' : formFormat === 'spot_the_mistake' ? 'ShieldAlert' : formFormat === 'document_reader' ? 'FileText' : 'BookOpen',
           slides_data: sanitizedSlides,
           is_mandatory: formIsMandatory,
           updated_at: new Date().toISOString(),
@@ -867,6 +1071,14 @@ export const SopManagementPanel: React.FC<SopManagementPanelProps> = ({
 
         if (error) {
           console.warn('Supabase update fallback to local custom cache:', error);
+        } else {
+          // Bersihkan file PDF lama dari Storage yang sudah diganti/dihapus pada edit ini
+          const remainingPaths = new Set(extractModulePdfPaths(sanitizedSlides));
+          const removedPaths = originalPdfPathsRef.current.filter((p) => !remainingPaths.has(p));
+          for (const oldPath of removedPaths) {
+            await deleteSopPdf(oldPath);
+          }
+          originalPdfPathsRef.current = Array.from(remainingPaths);
         }
 
         const localCustom = safeLocalStorageGetItem<any[]>('bib_sop_custom_modules_v2', []);
@@ -907,11 +1119,12 @@ export const SopManagementPanel: React.FC<SopManagementPanelProps> = ({
           description: formDesc.trim(),
           category: formCategory,
           difficulty: formDifficulty,
+          presentation_format: formFormat,
           target_divisions: formTargetDivs,
           target_roles: formTargetRoles,
           estimated_minutes: formEstMinutes,
           points_reward: formPoints,
-          badge_icon: formFormat === 'interactive_simulator' ? 'Smartphone' : formFormat === 'spot_the_mistake' ? 'ShieldAlert' : 'BookOpen',
+          badge_icon: formFormat === 'interactive_simulator' ? 'Smartphone' : formFormat === 'spot_the_mistake' ? 'ShieldAlert' : formFormat === 'document_reader' ? 'FileText' : 'BookOpen',
           slides_data: sanitizedSlides,
           is_mandatory: formIsMandatory,
           deadline_days: 14,
@@ -959,11 +1172,16 @@ export const SopManagementPanel: React.FC<SopManagementPanelProps> = ({
     }
   };
 
-  // Delete SOP module
+  // Delete SOP module (+ otomatis bersihkan berkas PDF di Supabase Storage)
   const handleDeleteModule = async (item: SopModule) => {
+    const pdfPaths = extractModulePdfPaths(item.slides || []);
+    const pdfNote = pdfPaths.length > 0
+      ? ` Termasuk ${pdfPaths.length} berkas PDF terproteksi di Storage akan ikut dihapus permanen.`
+      : '';
+
     const isConfirmed = await SwalService.confirm({
       title: `Hapus Modul ${item.code}?`,
-      text: `Apakah Anda yakin ingin menghapus modul "${item.title}"? Seluruh data materi dan quiz checklist terkait akan terhapus.`,
+      text: `Apakah Anda yakin ingin menghapus modul "${item.title}"? Seluruh data materi dan evaluasi terkait akan terhapus.${pdfNote}`,
       confirmButtonText: 'Ya, Hapus Modul',
       isDestructive: true,
     });
@@ -971,12 +1189,19 @@ export const SopManagementPanel: React.FC<SopManagementPanelProps> = ({
 
     try {
       await supabase.from('sop_modules').delete().eq('id', item.id);
+      if (pdfPaths.length > 0) {
+        await deleteSopModulePdfs(item.slides || []);
+      }
       const localCustom = safeLocalStorageGetItem<any[]>('bib_sop_custom_modules_v2', []);
       const filtered = localCustom.filter((m: any) => m.id !== item.id);
       safeLocalStorageSetItem('bib_sop_custom_modules_v2', filtered);
 
       setModules((prev) => prev.filter((m) => m.id !== item.id));
-      onToast?.(`Modul ${item.code} berhasil dihapus.`);
+      onToast?.(
+        pdfPaths.length > 0
+          ? `Modul ${item.code} & ${pdfPaths.length} file PDF berhasil dihapus.`
+          : `Modul ${item.code} berhasil dihapus.`
+      );
     } catch (e) {
       console.error('Error deleting SOP module:', e);
     }
@@ -1102,7 +1327,17 @@ export const SopManagementPanel: React.FC<SopManagementPanelProps> = ({
                   <span className="font-mono text-[10px] font-bold bg-purple-950 text-purple-300 px-2 py-0.5 rounded border border-purple-800/60">
                     {item.code}
                   </span>
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-1 flex-wrap justify-end">
+                    {item.slides?.some((s) => s.slideType === 'document_reader' && s.documentConfig?.storagePath) && (
+                      <span className="bg-blue-950/80 text-blue-300 text-[9px] font-black px-1.5 py-0.5 rounded border border-blue-700/60 uppercase inline-flex items-center gap-0.5">
+                        <Lock className="w-2.5 h-2.5" /> PDF
+                      </span>
+                    )}
+                    {item.slides?.some((s) => s.slideType === 'pre_test' || s.slideType === 'post_test') && (
+                      <span className="bg-emerald-950/80 text-emerald-300 text-[9px] font-black px-1.5 py-0.5 rounded border border-emerald-700/60 uppercase">
+                        Pre/Post
+                      </span>
+                    )}
                     {item.isMandatory && (
                       <span className="bg-amber-950/80 text-amber-300 text-[9px] font-black px-1.5 py-0.5 rounded border border-amber-800/60 uppercase">
                         Wajib
@@ -1485,6 +1720,30 @@ export const SopManagementPanel: React.FC<SopManagementPanelProps> = ({
                         </button>
                         <button
                           type="button"
+                          onClick={() => handleAddSlide('document_reader')}
+                          className="px-2 py-1 bg-blue-950 hover:bg-blue-900 text-blue-300 border border-blue-700/60 rounded-lg text-[10px] font-bold transition flex items-center gap-1 shrink-0"
+                          title="Tambah Slide Dokumen PDF View-Only"
+                        >
+                          <FileText className="w-3 h-3" /> PDF View-Only
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleAddSlide('pre_test')}
+                          className="px-2 py-1 bg-sky-950 hover:bg-sky-900 text-sky-300 border border-sky-700/60 rounded-lg text-[10px] font-bold transition flex items-center gap-1 shrink-0"
+                          title="Tambah Slide Pre-Test (Pemahaman Awal)"
+                        >
+                          <ClipboardCheck className="w-3 h-3" /> Pre-Test
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleAddSlide('post_test')}
+                          className="px-2 py-1 bg-emerald-950 hover:bg-emerald-900 text-emerald-300 border border-emerald-700/60 rounded-lg text-[10px] font-bold transition flex items-center gap-1 shrink-0"
+                          title="Tambah Slide Post-Test (Evaluasi Kelulusan)"
+                        >
+                          <FileCheck2 className="w-3 h-3" /> Post-Test
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => handleAddSlide('quiz_checkpoint')}
                           className="px-2 py-1 bg-purple-950 hover:bg-purple-900 text-purple-300 border border-purple-700/60 rounded-lg text-[10px] font-bold transition flex items-center gap-1 shrink-0"
                           title="Tambah Slide Kuis Checkpoint"
@@ -1499,6 +1758,9 @@ export const SopManagementPanel: React.FC<SopManagementPanelProps> = ({
                       {editingSlides.map((slide, idx) => {
                         const isActive = idx === activeSlideIndex;
                         let typeIcon = '📖';
+                        if (slide.slideType === 'document_reader') typeIcon = '📄';
+                        if (slide.slideType === 'pre_test') typeIcon = '📝';
+                        if (slide.slideType === 'post_test') typeIcon = '🎓';
                         if (slide.slideType === 'interactive_simulator') typeIcon = '🎮';
                         if (slide.slideType === 'spot_the_mistake') typeIcon = '🔍';
                         if (slide.slideType === 'interactive_hotspot') typeIcon = '📌';
@@ -2509,6 +2771,326 @@ export const SopManagementPanel: React.FC<SopManagementPanelProps> = ({
                         </div>
                       )}
 
+                      {/* ── TYPE: DOCUMENT READER (PDF VIEW-ONLY) ── */}
+                      {currentActiveSlide.slideType === 'document_reader' && (
+                        <div className="space-y-3 bg-blue-950/20 p-3.5 rounded-xl border border-blue-500/30">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <label className="text-[11px] text-blue-300 font-bold flex items-center gap-1.5">
+                              <Lock className="w-3.5 h-3.5" />
+                              Dokumen PDF SOP Terproteksi (View-Only · Maks 15 MB)
+                            </label>
+                            <div className="flex items-center gap-1.5">
+                              <label className="px-2.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-[10px] font-bold cursor-pointer inline-flex items-center gap-1 transition">
+                                {isUploadingPdf ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                ) : (
+                                  <Upload className="w-3 h-3" />
+                                )}
+                                <span>
+                                  {isUploadingPdf
+                                    ? 'Mengunggah...'
+                                    : currentActiveSlide.documentConfig?.storagePath
+                                    ? 'Ganti File PDF'
+                                    : 'Upload File PDF'}
+                                </span>
+                                <input
+                                  type="file"
+                                  accept="application/pdf,.pdf"
+                                  disabled={isUploadingPdf}
+                                  onChange={handlePdfUpload}
+                                  className="hidden"
+                                />
+                              </label>
+
+                              {currentActiveSlide.documentConfig?.storagePath && (
+                                <button
+                                  type="button"
+                                  onClick={handleRemoveSlidePdf}
+                                  disabled={isUploadingPdf}
+                                  className="px-2.5 py-1.5 bg-rose-950/80 hover:bg-rose-900 text-rose-300 border border-rose-700/60 rounded-lg text-[10px] font-bold inline-flex items-center gap-1 transition"
+                                >
+                                  <Trash2 className="w-3 h-3" /> Hapus PDF
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {currentActiveSlide.documentConfig?.storagePath ? (
+                            <div className="space-y-2.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2 bg-zinc-950/80 border border-zinc-800 rounded-lg px-3 py-2 text-[11px]">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <FileText className="w-4 h-4 text-blue-400 shrink-0" />
+                                  <span className="font-bold text-white truncate">
+                                    {currentActiveSlide.documentConfig.fileName || 'Dokumen SOP.pdf'}
+                                  </span>
+                                  {currentActiveSlide.documentConfig.fileSizeBytes && (
+                                    <span className="text-[10px] text-zinc-400 font-mono">
+                                      ({formatPdfBytes(currentActiveSlide.documentConfig.fileSizeBytes)})
+                                    </span>
+                                  )}
+                                </div>
+                                <span className="text-[10px] text-emerald-400 font-semibold">
+                                  ✓ Tersimpan di Private Bucket
+                                </span>
+                              </div>
+
+                              <React.Suspense
+                                fallback={
+                                  <div className="py-8 text-center text-xs text-zinc-400">
+                                    Menyiapkan pratinjau PDF...
+                                  </div>
+                                }
+                              >
+                                <SopPdfCanvasViewer
+                                  storagePath={currentActiveSlide.documentConfig.storagePath}
+                                  fileName={currentActiveSlide.documentConfig.fileName}
+                                  watermarkLabel="PREVIEW ADMIN / TRAINER"
+                                  requireReadAllPages={false}
+                                  compact={true}
+                                  onPageCountResolved={(total) => {
+                                    if (currentActiveSlide.documentConfig?.totalPdfPages !== total) {
+                                      handleUpdateActiveSlide({
+                                        documentConfig: {
+                                          ...(currentActiveSlide.documentConfig || {}),
+                                          totalPdfPages: total,
+                                        },
+                                      });
+                                    }
+                                  }}
+                                />
+                              </React.Suspense>
+                            </div>
+                          ) : (
+                            <div className="p-6 border border-dashed border-blue-500/40 rounded-xl text-center space-y-1.5 bg-zinc-950/50">
+                              <FileText className="w-7 h-7 text-blue-400/80 mx-auto" />
+                              <p className="text-xs font-bold text-zinc-200">Belum ada file PDF terpasang</p>
+                              <p className="text-[11px] text-zinc-400">
+                                Klik <strong>Upload File PDF</strong> di kanan atas. Pekerja hanya dapat membaca di layar dengan watermark otomatis (tanpa tombol download/print).
+                              </p>
+                            </div>
+                          )}
+
+                          <label className="flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer pt-1">
+                            <input
+                              type="checkbox"
+                              checked={currentActiveSlide.documentConfig?.requireReadAllPages !== false}
+                              onChange={(e) =>
+                                handleUpdateActiveSlide({
+                                  documentConfig: {
+                                    ...(currentActiveSlide.documentConfig || {}),
+                                    requireReadAllPages: e.target.checked,
+                                  },
+                                })
+                              }
+                              className="rounded border-zinc-700 bg-zinc-900 text-blue-500"
+                            />
+                            <span>Wajibkan pekerja membaca sampai halaman terakhir sebelum lanjut ke slide berikutnya / Post-Test</span>
+                          </label>
+
+                          <div>
+                            <label className="block text-[10px] text-zinc-400 mb-1">
+                              Ringkasan / Poin Kunci Dokumen (opsional, tampil di bawah viewer)
+                            </label>
+                            <textarea
+                              rows={2}
+                              value={currentActiveSlide.content || ''}
+                              onChange={(e) => handleUpdateActiveSlide({ content: e.target.value })}
+                              placeholder="Sorotan penting dari dokumen SOP PDF ini..."
+                              className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-1.5 text-xs text-white"
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      {/* ── TYPE: PRE-TEST / POST-TEST MULTI-SOAL ── */}
+                      {(currentActiveSlide.slideType === 'pre_test' || currentActiveSlide.slideType === 'post_test') && (() => {
+                        const isPost = currentActiveSlide.slideType === 'post_test';
+                        const assessment = currentActiveSlide.assessment || {
+                          questions: [],
+                          passingScore: isPost ? 75 : undefined,
+                          allowRetry: isPost,
+                        };
+                        const questions: SopQuizQuestion[] = assessment.questions || [];
+
+                        const updateAssessment = (patch: Partial<typeof assessment>) => {
+                          handleUpdateActiveSlide({
+                            assessment: { ...assessment, ...patch },
+                          });
+                        };
+
+                        const updateQuestion = (qIdx: number, patch: Partial<SopQuizQuestion>) => {
+                          const nextQs = questions.map((q, idx) => (idx === qIdx ? { ...q, ...patch } : q));
+                          updateAssessment({ questions: nextQs });
+                        };
+
+                        const addQuestion = () => {
+                          updateAssessment({
+                            questions: [
+                              ...questions,
+                              {
+                                id: `${currentActiveSlide.slideType}-q-${Date.now()}-${questions.length + 1}`,
+                                question: '',
+                                options: ['Pilihan A', 'Pilihan B', 'Pilihan C', 'Pilihan D'],
+                                correctAnswerIndex: 0,
+                                explanation: '',
+                              },
+                            ],
+                          });
+                        };
+
+                        const removeQuestion = (qIdx: number) => {
+                          if (questions.length <= 1) return;
+                          updateAssessment({ questions: questions.filter((_, idx) => idx !== qIdx) });
+                        };
+
+                        return (
+                          <div
+                            className={`space-y-3 p-3.5 rounded-xl border ${
+                              isPost
+                                ? 'bg-emerald-950/20 border-emerald-500/30'
+                                : 'bg-sky-950/20 border-sky-500/30'
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <label
+                                className={`text-[11px] font-bold flex items-center gap-1.5 ${
+                                  isPost ? 'text-emerald-300' : 'text-sky-300'
+                                }`}
+                              >
+                                <ClipboardCheck className="w-3.5 h-3.5" />
+                                {isPost
+                                  ? `Post-Test · Evaluasi Kelulusan (${questions.length} Soal)`
+                                  : `Pre-Test · Pemahaman Awal (${questions.length} Soal)`}
+                              </label>
+                              <button
+                                type="button"
+                                onClick={addQuestion}
+                                className={`px-2.5 py-1 rounded-lg text-[10px] font-bold text-white inline-flex items-center gap-1 ${
+                                  isPost ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-sky-600 hover:bg-sky-500'
+                                }`}
+                              >
+                                <Plus className="w-3 h-3" /> Tambah Soal
+                              </button>
+                            </div>
+
+                            {isPost && (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 bg-zinc-950/60 p-2.5 rounded-lg border border-zinc-800">
+                                <div>
+                                  <label className="block text-[10px] text-zinc-400 mb-1">
+                                    Nilai Minimum Lulus / Passing Grade (%)
+                                  </label>
+                                  <input
+                                    type="number"
+                                    min={50}
+                                    max={100}
+                                    step={5}
+                                    value={assessment.passingScore ?? 75}
+                                    onChange={(e) =>
+                                      updateAssessment({
+                                        passingScore: Math.min(100, Math.max(50, Number(e.target.value) || 75)),
+                                      })
+                                    }
+                                    className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1 text-xs text-white font-bold"
+                                  />
+                                </div>
+                                <label className="flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer pt-4">
+                                  <input
+                                    type="checkbox"
+                                    checked={assessment.allowRetry !== false}
+                                    onChange={(e) => updateAssessment({ allowRetry: e.target.checked })}
+                                    className="rounded border-zinc-700 bg-zinc-900 text-emerald-500"
+                                  />
+                                  <span>Izinkan pekerja mengulang jika belum lulus</span>
+                                </label>
+                              </div>
+                            )}
+
+                            <div className="space-y-3">
+                              {questions.map((q, qIdx) => (
+                                <div
+                                  key={q.id || qIdx}
+                                  className="p-3 bg-zinc-950/70 border border-zinc-800 rounded-xl space-y-2"
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[10px] font-black text-zinc-300 uppercase">
+                                      Soal #{qIdx + 1}
+                                    </span>
+                                    {questions.length > 1 && (
+                                      <button
+                                        type="button"
+                                        onClick={() => removeQuestion(qIdx)}
+                                        className="text-[10px] text-rose-400 hover:text-rose-300 inline-flex items-center gap-0.5 font-semibold"
+                                      >
+                                        <Trash2 className="w-3 h-3" /> Hapus Soal
+                                      </button>
+                                    )}
+                                  </div>
+
+                                  <input
+                                    type="text"
+                                    value={q.question}
+                                    onChange={(e) => updateQuestion(qIdx, { question: e.target.value })}
+                                    placeholder={`Tuliskan pertanyaan soal #${qIdx + 1}...`}
+                                    className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-3 py-1.5 text-xs text-white"
+                                  />
+
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                    {(q.options || ['A', 'B', 'C', 'D']).map((opt, optIdx) => (
+                                      <div key={optIdx}>
+                                        <label className="block text-[10px] text-zinc-400 mb-0.5">
+                                          Pilihan {String.fromCharCode(65 + optIdx)}{' '}
+                                          {optIdx === q.correctAnswerIndex && '★ (BENAR)'}
+                                        </label>
+                                        <input
+                                          type="text"
+                                          value={opt}
+                                          onChange={(e) => {
+                                            const nextOpts = [...(q.options || ['A', 'B', 'C', 'D'])];
+                                            nextOpts[optIdx] = e.target.value;
+                                            updateQuestion(qIdx, { options: nextOpts });
+                                          }}
+                                          className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1 text-xs text-white"
+                                        />
+                                      </div>
+                                    ))}
+                                  </div>
+
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                    <div>
+                                      <label className="block text-[10px] text-zinc-400 mb-0.5">Kunci Benar</label>
+                                      <select
+                                        value={q.correctAnswerIndex || 0}
+                                        onChange={(e) =>
+                                          updateQuestion(qIdx, { correctAnswerIndex: Number(e.target.value) })
+                                        }
+                                        className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1 text-xs text-white font-bold"
+                                      >
+                                        <option value={0}>Pilihan A</option>
+                                        <option value={1}>Pilihan B</option>
+                                        <option value={2}>Pilihan C</option>
+                                        <option value={3}>Pilihan D</option>
+                                      </select>
+                                    </div>
+                                    <div>
+                                      <label className="block text-[10px] text-zinc-400 mb-0.5">
+                                        Pembahasan {isPost ? '(tampil setelah kirim)' : '(opsional)'}
+                                      </label>
+                                      <input
+                                        type="text"
+                                        value={q.explanation || ''}
+                                        onChange={(e) => updateQuestion(qIdx, { explanation: e.target.value })}
+                                        placeholder="Alasan jawaban benar sesuai SOP..."
+                                        className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1 text-xs text-white"
+                                      />
+                                    </div>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })()}
+
                       {/* ── TYPE: QUIZ CHECKPOINT ── */}
                       {currentActiveSlide.slideType === 'quiz_checkpoint' && (
                         <div className="space-y-3 bg-purple-950/20 p-3 rounded-xl border border-purple-500/30">
@@ -2612,14 +3194,16 @@ export const SopManagementPanel: React.FC<SopManagementPanelProps> = ({
                     )}
                     <button
                       type="submit"
-                      disabled={isSubmitting || isUploadingImage}
+                      disabled={isSubmitting || isUploadingImage || isUploadingPdf}
                       className={`${
                         editingModuleId ? 'w-full' : 'w-2/3'
                       } bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white font-bold py-2.5 rounded-xl text-xs transition flex items-center justify-center gap-2 shadow-lg shadow-purple-900/30`}
                     >
-                      {(isSubmitting || isUploadingImage) && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      {(isSubmitting || isUploadingImage || isUploadingPdf) && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                       <span>
-                        {isUploadingImage
+                        {isUploadingPdf
+                          ? 'Mengunggah PDF ke Storage...'
+                          : isUploadingImage
                           ? 'Mengunggah ke Drive...'
                           : isSubmitting
                           ? 'Menyimpan Perubahan...'
@@ -2650,6 +3234,7 @@ export const SopManagementPanel: React.FC<SopManagementPanelProps> = ({
             module={previewingModule}
             isAlreadyCompleted={true}
             workerId="admin-preview"
+            workerName="Admin / Trainer Preview"
             onClose={() => setPreviewingModule(null)}
             onComplete={() => setPreviewingModule(null)}
           />

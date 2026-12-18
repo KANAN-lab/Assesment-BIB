@@ -5,6 +5,9 @@ export interface OfflineSopCompletion {
   workerId: string;
   moduleId: string;
   score: number;
+  preTestScore?: number;
+  postTestScore?: number;
+  postTestAttempts?: number;
   pointsAwarded: number;
   timestamp: string;
   idempotencyKey: string;

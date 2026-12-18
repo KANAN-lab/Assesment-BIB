@@ -715,7 +715,7 @@ Gappy Assessment menyatukan seluruh kebutuhan itu dalam satu platform yang bisa 
                   <li><strong>Audit Matriks &amp; Arsip Bulanan:</strong> 54 item matriks per jabatan, otomatis mencetak Kartu Rapor &amp; memicu tugas Re-Training bila kategori &lt; 75%.</li>
                   <li><strong>Kepatuhan K3 End-to-End:</strong> Kanban Insiden/CAPA + cetak BAP PDF, Pelacak SIO OCR + QR ID Card, APD, Audit 5R, dan Sanksi SP yang terhubung ke skor Integrity.</li>
                   <li><strong>Transparansi Penuh:</strong> Pekerja bisa melihat rumus live Skor BIB, grafik tren, riwayat rapor, dan buku kas poin langsung di HP.</li>
-                  <li><strong>Tata Kelola Ketat:</strong> Dual-Wallet Poin, backup otomatis, reset spesifik 11 item, dan mode backdate terkunci OTP email server-side.</li>
+                  <li><strong>Tata Kelola Ketat:</strong> Dual-Wallet Poin, auto-backup, reset spesifik 11 item terkunci OTP email server-side, &amp; Activity Log penuh.</li>
                 </ul>
               </div>
             </div>
@@ -781,7 +781,7 @@ Seluruh 6 divisi gudang dan ekspedisi sudah tercakup sejak hari pertama.">
                   <li>Sistem Poin Dual-Wallet (Operasional Bulanan vs Prestasi Permanen)</li>
                   <li>Reward Marketplace FCFS atomik, QR Voucher &amp; Bukti TTD Cloud/Drive</li>
                   <li>Executive PDF Reports &amp; Pemetaan Kepatuhan ISO 45001/9001/27001/SMK3</li>
-                  <li>Konfigurasi Poin Dinamis, Reset Spesifik OTP &amp; Kunci Audit Backdate</li>
+                  <li>Konfigurasi Poin Dinamis, Auto-Backup, &amp; Reset Spesifik 11 Item ber-OTP</li>
                 </ul>
               </div>
             </div>
@@ -838,7 +838,7 @@ Seluruh 6 divisi gudang dan ekspedisi sudah tercakup sejak hari pertama.">
               <div class="card navy">
                 <div class="card-label">6 · System Administrator</div>
                 <div class="card-title">Full System Control</div>
-                <p class="card-text">Akses lintas semua konsol, Master Divisi/Role, Approval Pengawas baru, Konfigurasi Poin Dinamis, Kepatuhan ISO/SMK3, Data Maintenance OTP, &amp; Audit Backdate OTP.</p>
+                <p class="card-text">Akses lintas semua konsol, Master Divisi/Role, Approval Pengawas baru, Konfigurasi Poin Dinamis, Kepatuhan ISO/SMK3, &amp; Data Maintenance ber-OTP.</p>
               </div>
             </div>
           </div>
@@ -1012,9 +1012,9 @@ Dan jika pekerja yang sama sedang memiliki SP 1 (-15 di Integrity), maka Integri
 
         <!-- SLIDE 7: ALUR AUDIT MATRIKS, RE-TRAINING & RAPOR BULANAN -->
         <section class="slide" data-title="Siklus Audit Matriks, Re-Training & Rapor" data-notes="Slide ini menggambarkan alur kerja lengkap evaluasi kompetensi dari hulu ke hilir:
-1. Supervisor atau HR membuka Audit Matriks untuk 1 dari 9 profil jabatan; sistem otomatis memuat nilai Behavior dari log PDA/Kiosk & SOP 30 hari terakhir, menyaring item matriks yang relevan, dan menyimpan auto-draft lokal agar aman jika sinyal terputus. Khusus Audit Backdate bulan lampau, Superuser juga punya opsi penyesuaian Behavior manual bila data PDA periode lama belum tersedia.
+1. Supervisor atau HR membuka Audit Matriks untuk 1 dari 9 profil jabatan; sistem otomatis memuat nilai Behavior dari log PDA/Kiosk & SOP 30 hari terakhir, menyaring item matriks yang relevan, dan menyimpan auto-draft lokal agar aman jika sinyal terputus.
 2. Begitu disimpan, sistem langsung mengecek kategori kompetensi yang nilainya di bawah 75% dan otomatis menerbitkan tugas Re-Training SOP wajib dengan tenggat 7 hari yang langsung muncul di PDA/HP pekerja.
-3. Setiap sesi audit terekam permanen di tabel arsip competency_audit_sessions, membentuk Rekap Batch Bulanan (pivot bulan-ke-bulan seluruh manpower lengkap dengan tren naik/turun, badge Backdate, dan ekspor CSV).
+3. Setiap sesi audit terekam permanen di tabel arsip competency_audit_sessions, membentuk Rekap Batch Bulanan (pivot bulan-ke-bulan seluruh manpower lengkap dengan tren naik/turun dan ekspor CSV).
 4. Klik bulan atau titik tren mana saja langsung membuka Kartu Hasil Penilaian Interaktif yang bisa diunduh sebagai Rapor PDF A4.">
           <div class="slide-header">
             <div>
@@ -1039,7 +1039,7 @@ Dan jika pekerja yang sama sedang memiliki SP 1 (-15 di Integrity), maka Integri
               <div class="flow-step sky">
                 <div class="step-num">TAHAP 03</div>
                 <div class="card-title">Rekap Batch Bulanan</div>
-                <p class="card-text">Snapshot sesi audit tersimpan permanen per bulan (<code>YYYY-MM</code>). Manajemen melihat tabel pivot manpower lintas bulan, delta tren, badge Backdate, &amp; CSV batch.</p>
+                <p class="card-text">Snapshot sesi audit tersimpan permanen per bulan (<code>YYYY-MM</code>). Manajemen melihat tabel pivot manpower lintas bulan, delta tren, &amp; ekspor CSV batch.</p>
               </div>
               <div class="flow-step navy">
                 <div class="step-num">TAHAP 04</div>
@@ -1306,16 +1306,16 @@ Saat pekerja menukar hadiah di Reward Marketplace:
           </div>
         </section>
 
-        <!-- SLIDE 11: TATA KELOLA KEAMANAN, RESET SPESIFIK & BACKDATE OTP -->
-        <section class="slide" data-title="Tata Kelola, Reset Spesifik & Kunci Backdate OTP" data-notes="Slide ini menjawab kekhawatiran paling umum dari manajemen IT & atasan: 'Bagaimana keamanan data live saat ada koreksi, tutup bulan, atau input susulan?'
+        <!-- SLIDE 12: TATA KELOLA KEAMANAN, RESET SPESIFIK & PROTEKSI AKSES -->
+        <section class="slide" data-title="Tata Kelola, Reset Spesifik OTP & Proteksi Akses" data-notes="Slide ini menjawab kekhawatiran paling umum dari manajemen IT & atasan: 'Bagaimana keamanan data live saat ada koreksi, tutup bulan, atau perubahan konfigurasi?'
 Ada 3 lapis pengaman server-side yang sudah aktif:
-1. Konfigurasi Dinamis Tanpa Hardcode: seluruh angka poin, penalti, frekuensi audit, tier, dan format nomor dokumen bisa diubah langsung oleh Admin tanpa deploy ulang.
+1. Konfigurasi Dinamis Tanpa Hardcode: seluruh angka poin, target hari kerja Behavior, penalti, frekuensi audit, tier, dan format nomor dokumen bisa diubah langsung oleh Admin tanpa deploy ulang.
 2. Data & Pemeliharaan (Backup, Reset Spesifik 11 Item, & Pulihkan): Admin bisa memilih tepat data apa yang direset — misalnya hanya Poin Operasional tanpa menyentuh Poin Prestasi/BIB, atau hanya Skor BIB tanpa menyentuh poin. Setiap eksekusi WAJIB OTP 6 digit ke email pemilik (berlaku 5 menit, sekali pakai) dan otomatis membuat backup sebelum menimpa data.
-3. Kunci Keamanan Audit Backdate: khusus System Administrator, default TERKUNCI di server database. Untuk menginput arsip penilaian bulan lampau, Admin wajib verifikasi OTP email dengan batas waktu auto-lock (1/4/24 jam), wajib mengisi alasan, dan sistem otomatis melindungi skor aktif pekerja agar tidak tertimpa jika sudah ada audit yang lebih baru.">
+3. Proteksi Akses & Jejak Audit: setiap akun Pengawas/Spesialis baru otomatis tertahan di status pending_approval hingga disetujui Admin, login dilindungi rate-limit 5x/15 menit & auto-logout inaktif 8 jam, dan seluruh aksi sensitif terekam permanen di Activity Log.">
           <div class="slide-header">
             <div>
               <div class="kicker">10 · Keamanan &amp; Kontrol Data Live</div>
-              <h2 class="slide-title">Kontrol Server-Side: Reset Spesifik OTP &amp; Audit Backdate</h2>
+              <h2 class="slide-title">Kontrol Server-Side: Reset Spesifik OTP &amp; Proteksi Akses</h2>
               <p class="slide-subtitle">Perlindungan berlapis terhadap salah klik, perubahan tanpa otorisasi, dan keutuhan arsip historis</p>
             </div>
             <span class="slide-tag">SERVER-SIDE OTP SECURITY</span>
@@ -1343,18 +1343,18 @@ Ada 3 lapis pengaman server-side yang sudah aktif:
               </div>
 
               <div class="card amber">
-                <div class="card-label" style="color: var(--amber);">3 · Kunci Audit Backdate</div>
-                <div class="card-title">Khusus Superuser + Auto-Lock</div>
+                <div class="card-label" style="color: var(--amber);">3 · Proteksi Akses &amp; Jejak Audit</div>
+                <div class="card-title">Approval, Rate-Limit &amp; Activity Log</div>
                 <ul class="clean amber" style="margin-top: 8px;">
-                  <li>Status default <strong>TERKUNCI</strong> di tabel RLS server (<code>admin_feature_locks</code>).</li>
-                  <li>Buka kunci wajib <strong>OTP email</strong> dengan timer auto-lock berbasis jam server <strong>1 / 4 / 24 jam</strong> + kunci 1 klik.</li>
-                  <li><strong>Proteksi Data Live:</strong> input lampau tidak menimpa skor terbaru, mendukung override Behavior periode lama, &amp; bertanda badge <code>BACKDATE</code>.</li>
+                  <li>Registrasi Pengawas &amp; Spesialis baru otomatis berstatus <code>pending_approval</code> hingga disetujui Admin.</li>
+                  <li>Proteksi sesi: <strong>rate-limit login 5×/15 menit</strong> &amp; <strong>auto-logout inaktif 8 jam</strong> mencegah penyalahgunaan PDA/Kiosk bersama.</li>
+                  <li><strong>Jejak Audit Permanen:</strong> setiap penilaian, pemeliharaan data, &amp; perubahan master terekam di <code>Activity Log</code>.</li>
                 </ul>
               </div>
             </div>
           </div>
           <div class="slide-footer">
-            <span>Seluruh aksi backup, reset, restore, buka/kunci backdate terekam permanen di Riwayat Pemeliharaan &amp; Activity Log</span>
+            <span>Seluruh aksi backup, reset, restore, approval akun, &amp; perubahan sistem terekam permanen di Riwayat Pemeliharaan &amp; Activity Log</span>
             <span>Slide 12 / 15</span>
           </div>
         </section>
@@ -1479,13 +1479,13 @@ Ada 3 lapis pengaman server-side yang sudah aktif:
         <section class="slide cover" data-title="Penutup & Sesi Tanya Jawab" data-notes="Sebagai penutup, ada 3 hal utama dari Gappy Assessment:
 1. Terpadu: menyatukan Kompetensi BIB, K3, SOP, APD, SIO, 5R, Handover, Kaizen, dan Reward dalam satu ekosistem.
 2. Objektif & Transparan: rumus BIB 30/30/40 (nilai riil 0–100, 0% double-counting) jelas sumbernya, dilengkapi arsip rapor bulanan PDF dan pemisahan tegas dari Poin Reward.
-3. Aman untuk Live: seluruh operasi sensitif (reset nilai spesifik, reset bulanan, dan audit backdate) dikunci OTP email server-side dengan backup otomatis.
+3. Aman untuk Live: seluruh operasi sensitif (reset nilai spesifik, reset bulanan, dan pemulihan data) dikunci OTP email server-side dengan auto-backup serta proteksi sesi penuh.
 
 ANTISIPASI TANYA JAWAB ATASAN:
 - Q: Dari mana asal 3 pilar BIB dan apakah ada dobel hitung?
   A: Tidak ada dobel hitung (0% tumpang tindih): Behavior (30%) otomatis dari log PDA/Kiosk & SOP (Pre-Shift 40% + Kuis 30% + SOP Role 30%, target 20 hari/30 hari sesuai pola 4 grup 24 jam OFF-3-2-1), Integrity (30%) dari 4 Indikator Universal minus penalti SP K3 aktif, dan Benchmark (40%) 100% murni dari Audit Matriks Kompetensi 54 item (nilai riil 0–100).
-- Q: Bagaimana jika lupa input penilaian bulan lalu?
-  A: Khusus System Admin bisa membuka Mode Audit Backdate dengan OTP email + timer auto-lock (1/4/24 jam); arsip masuk ke bulan lampau tanpa menimpa skor terbaru saat ini.
+- Q: Apakah adil bagi operator shift malam (pola 24 jam 4 grup OFF-3-2-1)?
+  A: Adil — dalam siklus 8 hari (2 OFF + 6 hari kerja = 22,5 hari/30 hari), target 100% Behavior ditetapkan 20 hari aktif (memberi toleransi 2–3 hari untuk cuti/izin/transisi Shift 3) dan perhitungannya berbasis tanggal WIB agar konsisten lintas shift.
 - Q: Bagaimana jika ada salah reset nilai?
   A: Setiap reset wajib OTP, bisa memilih spesifik per item (11 pilihan), dan selalu membuat Auto-Backup tepat sebelum eksekusi sehingga bisa dipulihkan kembali.">
           <div class="cover-wrap">
@@ -1511,7 +1511,7 @@ ANTISIPASI TANYA JAWAB ATASAN:
                 </div>
                 <div class="cover-stat">
                   <div class="val" style="font-size:17px; color:#fbbf24;">03 · Aman di Production</div>
-                  <div class="lbl" style="margin-top:6px; font-size:12px; color:#cbd5e1;">Dual-Wallet Poin, Reset Spesifik 11 item, Auto-Backup, &amp; Kunci Audit Backdate ber-OTP server-side.</div>
+                  <div class="lbl" style="margin-top:6px; font-size:12px; color:#cbd5e1;">Dual-Wallet Poin, Reset Spesifik 11 item ber-OTP server-side, Auto-Backup, &amp; Activity Log penuh.</div>
                 </div>
               </div>
             </div>

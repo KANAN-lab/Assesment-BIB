@@ -5,6 +5,7 @@ import {
   SopModule,
   WorkerSopProgress,
   SopComplianceOverview,
+  SopCompletionMeta,
 } from '../types/sop';
 import { OfflineSopService } from './offlineSopService';
 import { SystemConfigService } from '../domain/SystemConfigService';
@@ -44,6 +45,7 @@ export async function fetchAllSopModules(
             description: row.description || defaultMod?.description || '',
             category: row.category,
             difficulty: row.difficulty || defaultMod?.difficulty || 'Beginner',
+            presentationFormat: row.presentation_format || defaultMod?.presentationFormat || 'micro_deck',
             targetDivisions:
               Array.isArray(row.target_divisions) && row.target_divisions.length > 0
                 ? row.target_divisions
@@ -279,6 +281,10 @@ export async function fetchWorkerSopProgress(workerId: string): Promise<Record<s
           completedAt: row.completed_at || undefined,
           pointsAwarded: !!row.points_awarded,
           quizScore: row.quiz_score || 0,
+          preTestScore: row.pre_test_score !== null && row.pre_test_score !== undefined ? Number(row.pre_test_score) : undefined,
+          postTestScore: row.post_test_score !== null && row.post_test_score !== undefined ? Number(row.post_test_score) : undefined,
+          postTestAttempts: row.post_test_attempts !== null && row.post_test_attempts !== undefined ? Number(row.post_test_attempts) : undefined,
+          learningGain: row.learning_gain !== null && row.learning_gain !== undefined ? Number(row.learning_gain) : undefined,
           timeSpentSeconds: row.time_spent_seconds || 0,
           bookmarkedSlideIds: Array.isArray(row.bookmarked_slide_ids) ? row.bookmarked_slide_ids : [],
           personalNotes: row.personal_notes || undefined,
@@ -302,20 +308,42 @@ export async function completeSopModule(
   workerId: string,
   sopId: string,
   timeSpentSeconds = 180,
-  quizScore = 100
+  quizScore = 100,
+  meta?: SopCompletionMeta
 ): Promise<{ success: boolean; pointsAdded: number; message: string; isOfflineQueued?: boolean }> {
   const dateKey = new Date().toISOString().slice(0, 10);
   const idempotencyKey = `${workerId}_${sopId}_${dateKey}`;
+  const effectivePost = meta?.postTestScore ?? undefined;
+  const effectivePre = meta?.preTestScore ?? undefined;
+  const effectiveAttempts = meta?.postTestAttempts ?? 1;
+  const learningGain =
+    effectivePre !== undefined && effectivePost !== undefined
+      ? effectivePost - effectivePre
+      : undefined;
 
-  // 1. Try Supabase Atomic RPC if online
+  // 1. Try Supabase Atomic RPC if online (graceful fallback ke signature lama jika SQL migrasi belum dijalankan)
   if (OfflineSopService.isOnline()) {
     try {
-      const { data, error } = await supabase.rpc('rpc_complete_sop_module', {
+      let rpcRes = await supabase.rpc('rpc_complete_sop_module', {
         p_worker_id: workerId,
         p_sop_id: sopId,
         p_time_spent: timeSpentSeconds,
-        p_quiz_score: quizScore,
+        p_quiz_score: effectivePost ?? quizScore,
+        p_pre_test_score: effectivePre ?? null,
+        p_post_test_score: effectivePost ?? null,
+        p_post_test_attempts: effectiveAttempts,
       });
+
+      if (rpcRes.error && /function|signature|parameter|42883|PGRST202/i.test(rpcRes.error.message || '')) {
+        rpcRes = await supabase.rpc('rpc_complete_sop_module', {
+          p_worker_id: workerId,
+          p_sop_id: sopId,
+          p_time_spent: timeSpentSeconds,
+          p_quiz_score: effectivePost ?? quizScore,
+        });
+      }
+
+      const { data, error } = rpcRes;
 
       if (!error && data && typeof data === 'object') {
         const res = data as any;
@@ -323,12 +351,16 @@ export async function completeSopModule(
           isCompleted: true,
           completedAt: new Date().toISOString(),
           pointsAwarded: true,
-          quizScore,
+          quizScore: effectivePost ?? quizScore,
+          preTestScore: effectivePre,
+          postTestScore: effectivePost,
+          postTestAttempts: effectiveAttempts,
+          learningGain,
           timeSpentSeconds,
         });
 
         const defaultSopPts = SystemConfigService.getConfig().sopCompletionDefaultPoints || 50;
-        const pointsAdded = res.points_added || defaultSopPts;
+        const pointsAdded = res.points_added !== undefined ? Number(res.points_added) : defaultSopPts;
 
         if (typeof window !== 'undefined' && pointsAdded > 0) {
           window.dispatchEvent(
@@ -358,7 +390,10 @@ export async function completeSopModule(
   OfflineSopService.enqueueCompletion({
     workerId,
     moduleId: sopId,
-    score: quizScore,
+    score: effectivePost ?? quizScore,
+    preTestScore: effectivePre,
+    postTestScore: effectivePost,
+    postTestAttempts: effectiveAttempts,
     pointsAwarded: defaultSopPts,
     idempotencyKey,
   });
@@ -367,7 +402,11 @@ export async function completeSopModule(
     isCompleted: true,
     completedAt: new Date().toISOString(),
     pointsAwarded: true,
-    quizScore,
+    quizScore: effectivePost ?? quizScore,
+    preTestScore: effectivePre,
+    postTestScore: effectivePost,
+    postTestAttempts: effectiveAttempts,
+    learningGain,
     timeSpentSeconds,
   });
 
@@ -389,13 +428,24 @@ export async function flushOfflineSopCompletions(): Promise<number> {
 
   const res = await OfflineSopService.flushSyncQueue(async (item) => {
     try {
-      const { error } = await supabase.rpc('rpc_complete_sop_module', {
+      let rpcRes = await supabase.rpc('rpc_complete_sop_module', {
         p_worker_id: item.workerId,
         p_sop_id: item.moduleId,
         p_time_spent: 180,
-        p_quiz_score: item.score,
+        p_quiz_score: item.postTestScore ?? item.score,
+        p_pre_test_score: item.preTestScore ?? null,
+        p_post_test_score: item.postTestScore ?? null,
+        p_post_test_attempts: item.postTestAttempts ?? 1,
       });
-      if (!error) {
+      if (rpcRes.error && /function|signature|parameter|42883|PGRST202/i.test(rpcRes.error.message || '')) {
+        rpcRes = await supabase.rpc('rpc_complete_sop_module', {
+          p_worker_id: item.workerId,
+          p_sop_id: item.moduleId,
+          p_time_spent: 180,
+          p_quiz_score: item.postTestScore ?? item.score,
+        });
+      }
+      if (!rpcRes.error) {
         if (typeof window !== 'undefined') {
           window.dispatchEvent(
             new CustomEvent('gappy_points_awarded', {

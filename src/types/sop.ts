@@ -32,7 +32,9 @@ export type SopSlideType =
   | 'interactive_simulator'   // 9. Simulator klik tombol aplikasi WMS/Handheld
   | 'spot_the_mistake'        // 10. Tantangan mencari bahaya/kesalahan pada gambar
   | 'document_reader'         // 11. Halaman dokumen PDF/PPT dengan audio narator
-  | 'quiz_checkpoint';        // 12. Kuis evaluasi pemahaman akhir sebelum klaim poin
+  | 'quiz_checkpoint'         // 12. Kuis evaluasi pemahaman akhir sebelum klaim poin (legacy 1 soal)
+  | 'pre_test'                // 13. Pre-Test (ukur pemahaman awal sebelum baca materi/PDF)
+  | 'post_test';              // 14. Post-Test (uji pemahaman akhir dengan passing grade wajib lulus)
 
 // ─── Sub-Interfaces Format Slide ──────────────────────────────────────────
 
@@ -86,13 +88,24 @@ export interface SopSpotMistakeConfig {
   timeLimitSeconds?: number;          // Batas waktu tantangan (default: 20 detik)
 }
 
-/** Konfigurasi PDF & Document Reader */
+/** Konfigurasi PDF & Document Reader (View-Only Canvas via Supabase Private Storage) */
 export interface SopDocumentConfig {
-  documentUrl?: string;
+  documentUrl?: string;           // Fallback legacy URL jika belum memakai storagePath
+  storagePath?: string;           // Path file PDF di Supabase private bucket 'sop-documents'
   fileName?: string;
+  fileSizeBytes?: number;
   totalPdfPages?: number;
   currentPage?: number;
+  requireReadAllPages?: boolean;  // Default true: wajib buka sampai halaman terakhir sebelum lanjut
   extractedSummaryText?: string;
+}
+
+/** Konfigurasi Pre-Test / Post-Test Multi-Soal (Gamifikasi Evaluasi) */
+export interface SopAssessmentConfig {
+  questions: SopQuizQuestion[];
+  passingScore?: number;          // Khusus Post-Test (default 75%)
+  allowRetry?: boolean;           // Default true untuk Post-Test
+  instructions?: string;
 }
 
 export interface SopDecisionNode {
@@ -147,6 +160,7 @@ export interface SopSlide {
   glossaryList?: SopGlossaryItem[];
   videoUrl?: string;
   quiz?: SopQuizQuestion;
+  assessment?: SopAssessmentConfig;
 }
 
 // ─── Main Deck Module Interface ───────────────────────────────────────────
@@ -185,9 +199,19 @@ export interface WorkerSopProgress {
   completedAt?: string;
   pointsAwarded: boolean;
   quizScore?: number;
+  preTestScore?: number;
+  postTestScore?: number;
+  postTestAttempts?: number;
+  learningGain?: number;
   timeSpentSeconds: number;
   bookmarkedSlideIds: string[];
   personalNotes?: string;
+}
+
+export interface SopCompletionMeta {
+  preTestScore?: number;
+  postTestScore?: number;
+  postTestAttempts?: number;
 }
 
 export interface SopComplianceOverview {
