@@ -292,6 +292,36 @@ export const App: React.FC = () => {
     }
   }, []);
 
+  // Refresh data live secara senyap (tanpa setLoading(true) / tanpa me-reset tab aktif di konsol)
+  const refreshLiveDataSilently = useCallback(async (workerId: string) => {
+    try {
+      const [worker, workers, lb, catalog, history, competencyScores, scoresHist, auditSess] = await Promise.all([
+        fetchWorkerById(workerId).catch(() => null),
+        fetchAllWorkers().catch(() => []),
+        fetchLeaderboard().catch(() => []),
+        fetchRewardCatalog().catch(() => []),
+        fetchRedemptionHistory(workerId).catch(() => []),
+        fetchWorkerCompetencyScores(workerId).catch(() => ({})),
+        fetchScoreHistory(workerId).catch(() => []),
+        fetchWorkerAuditSessions(workerId, { limit: 120 }).catch(() => ({ sessions: [], tableMissing: false })),
+      ]);
+
+      if (worker) {
+        AuthSessionService.saveCachedWorker(worker);
+        setCurrentWorker(worker);
+      }
+      if (workers.length > 0) setAllWorkers(workers);
+      if (lb.length > 0) setLeaderboard(lb);
+      if (catalog.length > 0) setRewardCatalog(catalog);
+      setRedemptionHistory(history);
+      setMatrixInitialScores(competencyScores);
+      setScoreHistory(scoresHist);
+      setWorkerAuditSessions(auditSess.sessions);
+    } catch (err) {
+      console.warn('[refreshLiveDataSilently] Warning:', err);
+    }
+  }, []);
+
   // ── Handle Logout Terpusat ──
   const handleLogout = useCallback(async () => {
     try {
@@ -510,6 +540,8 @@ export const App: React.FC = () => {
             if (!prev) return updatedWorker;
             if (
               prev.totalPoints !== updatedWorker.totalPoints ||
+              prev.operationalPoints !== updatedWorker.operationalPoints ||
+              prev.prestigePoints !== updatedWorker.prestigePoints ||
               prev.tier !== updatedWorker.tier ||
               prev.streakDays !== updatedWorker.streakDays ||
               prev.dailyQuizCompleted !== updatedWorker.dailyQuizCompleted ||
@@ -554,6 +586,8 @@ export const App: React.FC = () => {
                   u &&
                   w.id === u.id &&
                   w.totalPoints === u.totalPoints &&
+                  w.operationalPoints === u.operationalPoints &&
+                  w.prestigePoints === u.prestigePoints &&
                   w.status === u.status &&
                   w.name === u.name &&
                   w.tier === u.tier &&
@@ -570,13 +604,12 @@ export const App: React.FC = () => {
             return updatedWorkers;
           });
 
-          // Sinkronkan juga Radar Kompetensi pegawai yang sedang login jika Supervisor baru saja menyimpannya
+          // Sinkronkan juga Radar Kompetensi pegawai yang sedang login (termasuk saat skor direset ke kosong)
           const updatedSelf = updatedWorkers.find((w) => w.id === currentWorker.id);
-          if (updatedSelf?.competencyAuditScores) {
+          if (updatedSelf) {
+            const nextScores = updatedSelf.competencyAuditScores ?? {};
             setMatrixInitialScores((prev) =>
-              isAuditMapEqual(prev, updatedSelf.competencyAuditScores)
-                ? prev
-                : updatedSelf.competencyAuditScores!
+              isAuditMapEqual(prev, nextScores) ? prev : nextScores
             );
           }
         }
@@ -1142,7 +1175,7 @@ export const App: React.FC = () => {
     const rawBackdate = auditMeta?.backdateDate?.trim();
     const isBackdated = Boolean(rawBackdate && rawBackdate !== todayWib);
     const isSuperuserActor = Boolean(
-      currentWorker && RoleEntity.resolveSystemRole(currentWorker.role) === 'admin'
+      currentWorker && RoleEntity.isSystemAdmin(currentWorker)
     );
 
     const effIntegrity =
@@ -1214,6 +1247,7 @@ export const App: React.FC = () => {
         itemScores: scores,
         supervisorNotes: backdateNotes,
         auditedAtIso,
+        throwOnError: true,
       });
 
       if (!savedSession) {
@@ -1227,7 +1261,8 @@ export const App: React.FC = () => {
           calculatedBehavior,
           calculatedBenchmark,
           calculatedIntegrity,
-          integrityDetail
+          integrityDetail,
+          { skipActivityLog: true }
         );
       }
 
@@ -1853,6 +1888,7 @@ export const App: React.FC = () => {
                 onUpdateReward={handleUpdateReward}
                 onRestockReward={handleRestockReward}
                 onDeleteReward={handleDeleteReward}
+                onWorkersUpdated={() => currentWorker && refreshLiveDataSilently(currentWorker.id)}
               />
             </React.Suspense>
           </div>
@@ -1885,7 +1921,7 @@ export const App: React.FC = () => {
                 currentAdminId={currentWorker?.id}
                 onApproveWorker={handleApproveWorker}
                 onRejectWorker={handleRejectWorker}
-                onWorkersUpdated={() => currentWorker && loadDataForWorker(currentWorker.id)}
+                onWorkersUpdated={() => currentWorker && refreshLiveDataSilently(currentWorker.id)}
                 rewardCatalog={rewardCatalog}
                 onCreateReward={handleCreateReward}
                 onUpdateReward={handleUpdateReward}
@@ -1965,7 +2001,7 @@ export const App: React.FC = () => {
             worker={matrixAuditWorker}
             initialScores={auditModalInitialScores}
             isSuperuser={Boolean(
-              currentWorker && RoleEntity.resolveSystemRole(currentWorker.role) === 'admin'
+              currentWorker && RoleEntity.isSystemAdmin(currentWorker)
             )}
             onClose={handleCloseMatrixAuditModal}
             onSaveScores={handleSaveMatrixScores}

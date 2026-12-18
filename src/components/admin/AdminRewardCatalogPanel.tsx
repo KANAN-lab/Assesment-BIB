@@ -453,6 +453,7 @@ export const AdminRewardCatalogPanel: React.FC<AdminRewardCatalogPanelProps> = (
       await cancelAndRefundRedemption(redemptionId, currentAdminId || 'SYS-ADMIN');
       showToast(`Penukaran berhasil dibatalkan. +${pointsSpent} PTS telah direfund ke pekerja.`);
       loadAllRedemptions();
+      onWorkersUpdated?.();
     } catch (err: any) {
       showToast(`Gagal membatalkan penukaran: ${err.message}`);
     } finally {
@@ -1681,7 +1682,7 @@ export const AdminRewardCatalogPanel: React.FC<AdminRewardCatalogPanelProps> = (
                 disabled={monthlyResetSummary.affectedCount === 0}
                 disabledReason="Saat ini tidak ada pekerja yang memiliki saldo Poin Operasional (> 0 PTS)."
                 submitLabel="Eksekusi Reset Bulanan"
-                scopeKey={`monthly-op|${monthlyResetSummary.affectedCount}|${monthlyResetSummary.totalOperationalPoints}`}
+                scopeKey="monthly-op|all|operational_points"
                 requestOtp={() =>
                   DataMaintenanceService.requestOtp({
                     action: 'reset',

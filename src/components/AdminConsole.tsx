@@ -107,6 +107,10 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   const competencyItems: CompetencyItem[] = matrixData.competencyMatrix;
   const pendingSupervisors = useMemo(() => workers.filter((w) => w.status === 'pending_approval'), [workers]);
   const adminWorkers = useMemo(() => workers.filter((w) => RoleEntity.resolveSystemRole(w.role) === 'admin'), [workers]);
+  const currentAdminName = useMemo(
+    () => workers.find((w) => w.id === currentAdminId || w.employeeId === currentAdminId)?.name || 'System Administrator',
+    [workers, currentAdminId]
+  );
 
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([]);
   const [activityLoading, setActivityLoading] = useState(false);
@@ -433,7 +437,11 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
 
         {activeTab === 'config' && (
           <>
-            <SystemConfigPanel currentAdminId={currentAdminId} onToast={showToast} />
+            <SystemConfigPanel
+              currentAdminId={currentAdminId}
+              currentAdminName={currentAdminName}
+              onToast={showToast}
+            />
             <DataMaintenancePanel
               workers={workers}
               currentAdminId={currentAdminId}

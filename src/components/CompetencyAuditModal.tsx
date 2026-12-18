@@ -184,6 +184,8 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
   const todayWib = useMemo(() => getTodayWibDateString(), []);
   const [backdateStatus, setBackdateStatus] = useState<AuditBackdateStatus | null>(null);
   const [backdateRemainingSec, setBackdateRemainingSec] = useState<number>(0);
+  // Target kedaluwarsa berbasis remainingSec dari server (kebal selisih jam lokal PC vs server)
+  const [backdateExpiresLocalMs, setBackdateExpiresLocalMs] = useState<number | null>(null);
   const [backdateExpiredMidSession, setBackdateExpiredMidSession] = useState<boolean>(false);
   const [selectedAuditDate, setSelectedAuditDate] = useState<string>(todayWib);
   const [backdateReason, setBackdateReason] = useState<string>('');
@@ -192,12 +194,16 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
     if (!isSuperuser) return;
     const st = await DataMaintenanceService.getBackdateStatus();
     setBackdateStatus(st);
-    setBackdateRemainingSec(st.active ? st.remainingSec : 0);
-    if (st.active && st.reason) {
-      setBackdateReason((prev) => (prev.trim() ? prev : st.reason || ''));
-    }
-    if (st.active) {
+    if (st.active && st.remainingSec > 0) {
+      setBackdateRemainingSec(st.remainingSec);
+      setBackdateExpiresLocalMs(Date.now() + st.remainingSec * 1000);
       setBackdateExpiredMidSession(false);
+      if (st.reason) {
+        setBackdateReason((prev) => (prev.trim() ? prev : st.reason || ''));
+      }
+    } else {
+      setBackdateRemainingSec(0);
+      setBackdateExpiresLocalMs(null);
     }
   }, [isSuperuser]);
 
@@ -209,22 +215,21 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
   }, [isSuperuser, loadBackdateLock]);
 
   useEffect(() => {
-    if (!isSuperuser || !backdateStatus?.active || !backdateStatus.unlockedUntil) return;
-    const untilMs = new Date(backdateStatus.unlockedUntil).getTime();
-    if (isNaN(untilMs)) return;
+    if (!isSuperuser || !backdateStatus?.active || !backdateExpiresLocalMs) return;
 
     const timer = window.setInterval(() => {
-      const left = Math.max(0, Math.floor((untilMs - Date.now()) / 1000));
+      const left = Math.max(0, Math.ceil((backdateExpiresLocalMs - Date.now()) / 1000));
       setBackdateRemainingSec(left);
       if (left <= 0) {
         window.clearInterval(timer);
         setBackdateStatus((prev) => (prev ? { ...prev, active: false, remainingSec: 0 } : prev));
+        setBackdateExpiresLocalMs(null);
         setBackdateExpiredMidSession(true);
       }
     }, 1000);
 
     return () => window.clearInterval(timer);
-  }, [isSuperuser, backdateStatus?.active, backdateStatus?.unlockedUntil]);
+  }, [isSuperuser, backdateStatus?.active, backdateExpiresLocalMs]);
 
   const isUsingBackdate = isSuperuser && selectedAuditDate !== todayWib;
   const formatBackdateTimer = (sec: number) => {
@@ -820,7 +825,7 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
               </div>
             </div>
 
-            {isUsingBackdate && (
+            {isUsingBackdate ? (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 items-center pt-1 border-t border-amber-500/20">
                 <input
                   type="text"
@@ -838,7 +843,11 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
                   Skor aktif pekerja saat ini <b>tidak ditimpa</b> jika sudah ada sesi audit yang lebih baru.
                 </p>
               </div>
-            )}
+            ) : backdateStatus?.active ? (
+              <p className="text-[11px] text-amber-200/75 pt-1 border-t border-amber-500/20">
+                Pilih tanggal <b>sebelum hari ini ({todayWib})</b> di atas untuk menyimpan sebagai arsip Audit Backdate. Jika tetap hari ini, audit disimpan secara normal.
+              </p>
+            ) : null}
           </div>
         )}
 

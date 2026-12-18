@@ -13,13 +13,16 @@ import {
 } from 'lucide-react';
 import type { WorkerProfile } from '../types/assessment';
 import {
+  AUDIT_BACKDATE_LOCK_EVENT,
   DataMaintenanceService,
   MAINT_PARTS,
   type BackupMeta,
   type MaintLogEntry,
   type MaintPart,
+  type MaintPartGroup,
   type MaintResult,
 } from '../lib/dataMaintenanceService';
+import { AUDIT_SESSIONS_UPDATED_EVENT } from '../lib/auditSessionService';
 import { SwalService } from '../domain/SwalService';
 import { PaginationBar } from './ui/PaginationBar';
 
@@ -252,35 +255,85 @@ export const OtpGate: React.FC<OtpGateProps> = ({
 /*  Pemilih jenis data                                                         */
 /* -------------------------------------------------------------------------- */
 
+const PART_GROUPS: { key: MaintPartGroup; title: string }[] = [
+  { key: 'points', title: 'Saldo Poin, Tier & Streak (pilih spesifik)' },
+  { key: 'assessment', title: 'Skor BIB, Matriks Kompetensi & Arsip Audit' },
+  { key: 'activity', title: 'Aktivitas Harian, Badge & SOP' },
+];
+
 const PartPicker: React.FC<{
   value: MaintPart[];
   onChange: (v: MaintPart[]) => void;
-}> = ({ value, onChange }) => (
-  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-    {MAINT_PARTS.map((p) => {
-      const checked = value.includes(p.key);
-      return (
-        <label
-          key={p.key}
-          className={`flex items-start gap-2 p-2.5 rounded-xl border cursor-pointer transition ${
-            checked ? 'border-rose-700/60 bg-rose-950/20' : 'border-zinc-800 bg-zinc-950/60 hover:border-zinc-700'
-          }`}
-        >
-          <input
-            type="checkbox"
-            checked={checked}
-            onChange={() => onChange(checked ? value.filter((k) => k !== p.key) : [...value, p.key])}
-            className="mt-0.5 accent-rose-500"
-          />
-          <span>
-            <span className="block text-xs font-bold text-zinc-200">{p.label}</span>
-            <span className="block text-[11px] text-zinc-500 leading-snug">{p.hint}</span>
-          </span>
-        </label>
-      );
-    })}
-  </div>
-);
+}> = ({ value, onChange }) => {
+  const togglePart = (key: MaintPart) => {
+    const checked = value.includes(key);
+    onChange(checked ? value.filter((k) => k !== key) : [...value, key]);
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between text-[11px] text-zinc-500">
+        <span>
+          Terpilih: <b className="text-zinc-200">{value.length}</b> dari {MAINT_PARTS.length} item spesifik
+        </span>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onChange(MAINT_PARTS.map((p) => p.key))}
+            className="text-zinc-400 hover:text-white underline"
+          >
+            Pilih semua
+          </button>
+          <span>·</span>
+          <button
+            type="button"
+            onClick={() => onChange([])}
+            className="text-zinc-400 hover:text-rose-300 underline"
+          >
+            Kosongkan
+          </button>
+        </div>
+      </div>
+
+      {PART_GROUPS.map((grp) => {
+        const items = MAINT_PARTS.filter((p) => p.group === grp.key);
+        return (
+          <div key={grp.key} className="space-y-1.5">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 px-0.5">
+              {grp.title}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {items.map((p) => {
+                const checked = value.includes(p.key);
+                return (
+                  <label
+                    key={p.key}
+                    className={`flex items-start gap-2 p-2.5 rounded-xl border cursor-pointer transition ${
+                      checked
+                        ? 'border-rose-700/60 bg-rose-950/20'
+                        : 'border-zinc-800 bg-zinc-950/60 hover:border-zinc-700'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => togglePart(p.key)}
+                      className="mt-0.5 accent-rose-500"
+                    />
+                    <span>
+                      <span className="block text-xs font-bold text-zinc-200">{p.label}</span>
+                      <span className="block text-[11px] text-zinc-500 leading-snug mt-0.5">{p.hint}</span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+};
 
 /* -------------------------------------------------------------------------- */
 /*  Panel utama                                                                */
@@ -310,16 +363,16 @@ export const DataMaintenancePanel: React.FC<DataMaintenancePanelProps> = ({
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const loadedOnce = useRef(false);
 
-  // Reset
+  // Reset (default kosong agar admin memilih item spesifik secara sadar)
   const [scopeMode, setScopeMode] = useState<'all' | 'selected'>('all');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [search, setSearch] = useState('');
   const [division, setDivision] = useState('');
-  const [resetParts, setResetParts] = useState<MaintPart[]>(['core', 'score_history', 'competency']);
+  const [resetParts, setResetParts] = useState<MaintPart[]>([]);
 
   // Pulihkan
   const [restoreBackup, setRestoreBackup] = useState<BackupMeta | null>(null);
-  const [restoreParts, setRestoreParts] = useState<MaintPart[]>(MAINT_PARTS.map((p) => p.key));
+  const [restoreParts, setRestoreParts] = useState<MaintPart[]>(() => MAINT_PARTS.map((p) => p.key));
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -339,6 +392,14 @@ export const DataMaintenancePanel: React.FC<DataMaintenancePanelProps> = ({
     if (loadedOnce.current) return;
     loadedOnce.current = true;
     refresh();
+  }, [refresh]);
+
+  useEffect(() => {
+    const handleLockUpdated = () => {
+      refresh();
+    };
+    window.addEventListener(AUDIT_BACKDATE_LOCK_EVENT, handleLockUpdated);
+    return () => window.removeEventListener(AUDIT_BACKDATE_LOCK_EVENT, handleLockUpdated);
   }, [refresh]);
 
   const divisions = useMemo(
@@ -365,6 +426,10 @@ export const DataMaintenancePanel: React.FC<DataMaintenancePanelProps> = ({
   );
   const targetOperationalPoints = useMemo(
     () => targetWorkers.reduce((sum, w) => sum + (w.operationalPoints || 0), 0),
+    [targetWorkers]
+  );
+  const targetPrestigePoints = useMemo(
+    () => targetWorkers.reduce((sum, w) => sum + (w.prestigePoints || 0), 0),
     [targetWorkers]
   );
 
@@ -435,16 +500,25 @@ export const DataMaintenancePanel: React.FC<DataMaintenancePanelProps> = ({
     if (ok) {
       setRestoreBackup(b);
       const isMonthlyOpBackup = /reset bulanan/i.test(b.label || '');
+      const isPrestigeBackup = /reset poin prestasi/i.test(b.label || '');
+      const isPointsOnlyBackup = /reset (semua )?saldo poin/i.test(b.label || '');
       setRestoreParts(
         isMonthlyOpBackup
           ? ['operational_points']
-          : MAINT_PARTS.filter((p) => p.key !== 'operational_points').map((p) => p.key)
+          : isPrestigeBackup
+          ? ['prestige_points']
+          : isPointsOnlyBackup
+          ? ['operational_points', 'prestige_points']
+          : MAINT_PARTS.map((p) => p.key)
       );
     }
   };
 
-  const afterSuccess = async (message: string) => {
+  const afterSuccess = async (message: string, touchedParts?: MaintPart[]) => {
     toast(message);
+    if (touchedParts?.includes('audit_sessions') && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(AUDIT_SESSIONS_UPDATED_EVENT));
+    }
     await refresh();
     onWorkersUpdated?.();
   };
@@ -611,8 +685,9 @@ export const DataMaintenancePanel: React.FC<DataMaintenancePanelProps> = ({
               })
             }
             onSuccess={(res) => {
+              const restored = [...restoreParts];
               setRestoreBackup(null);
-              afterSuccess(`Pemulihan selesai untuk ${res.workers_restored ?? 0} user.`);
+              afterSuccess(`Pemulihan selesai untuk ${res.workers_restored ?? 0} user.`, restored);
             }}
           />
         </div>
@@ -698,7 +773,12 @@ export const DataMaintenancePanel: React.FC<DataMaintenancePanelProps> = ({
                       {w.name} <span className="text-zinc-600">· {w.employeeId}</span>
                     </span>
                     <span className="text-[10px] text-zinc-500 hidden sm:inline">{w.division}</span>
-                    <span className="font-mono text-zinc-400">{fmtNum(w.totalPoints || 0)}</span>
+                    <span className="font-mono text-zinc-400 text-right shrink-0">
+                      {fmtNum(w.totalPoints || 0)}
+                      <span className="text-[10px] text-zinc-600 ml-1 hidden sm:inline">
+                        (Op:{fmtNum(w.operationalPoints || 0)} · Pr:{fmtNum(w.prestigePoints || 0)})
+                      </span>
+                    </span>
                   </label>
                 ))}
                 {visibleWorkers.length === 0 && (
@@ -718,12 +798,38 @@ export const DataMaintenancePanel: React.FC<DataMaintenancePanelProps> = ({
           <ShieldCheck className="w-4 h-4 text-sky-400 shrink-0" />
           <span className="text-zinc-300">
             Dampak: <b className="text-white">{fmtNum(targetWorkers.length)}</b> user ·{' '}
-            <b className="text-white">{fmtNum(targetPoints)}</b> total poin
-            {resetParts.includes('core')
-              ? ' akan hilang'
-              : resetParts.includes('operational_points')
-              ? ` (${fmtNum(targetOperationalPoints)} poin operasional akan direset; poin prestasi tetap aman)`
-              : ' (poin tidak diubah)'}
+            {(() => {
+              const resetOp = resetParts.includes('operational_points');
+              const resetPr = resetParts.includes('prestige_points');
+              if (resetOp && resetPr) {
+                return (
+                  <>
+                    <b className="text-rose-300">{fmtNum(targetOperationalPoints + targetPrestigePoints)} PTS</b>{' '}
+                    (Op: {fmtNum(targetOperationalPoints)} + Pr: {fmtNum(targetPrestigePoints)}) akan direset ke 0
+                  </>
+                );
+              }
+              if (resetOp) {
+                return (
+                  <>
+                    <b className="text-amber-300">{fmtNum(targetOperationalPoints)} PTS Operasional</b> akan direset ke 0 (Prestasi {fmtNum(targetPrestigePoints)} PTS tetap aman)
+                  </>
+                );
+              }
+              if (resetPr) {
+                return (
+                  <>
+                    <b className="text-rose-300">{fmtNum(targetPrestigePoints)} PTS Prestasi</b> akan direset ke 0 (Operasional {fmtNum(targetOperationalPoints)} PTS tetap aman)
+                  </>
+                );
+              }
+              return <>saldo poin ({fmtNum(targetPoints)} PTS) tetap aman</>;
+            })()}
+            {resetParts.includes('bib_scores') ? ' · Skor BIB direset ke 0' : ''}
+            {resetParts.includes('tier') ? ' · Tier kembali ke Novice' : ''}
+            {resetParts.includes('streak') ? ' · Streak direset ke 0' : ''}
+            {resetParts.includes('competency') ? ' · Matriks kompetensi aktif dihapus' : ''}
+            {resetParts.includes('audit_sessions') ? ' · Arsip rapor bulanan & backdate dihapus' : ''}
           </span>
         </div>
 
@@ -753,7 +859,12 @@ export const DataMaintenancePanel: React.FC<DataMaintenancePanelProps> = ({
                 code,
               })
             }
-            onSuccess={(res) => afterSuccess(`Reset selesai untuk ${res.workers_affected ?? 0} user. Backup otomatis tersimpan.`)}
+            onSuccess={(res) =>
+              afterSuccess(
+                `Reset selesai untuk ${res.workers_affected ?? 0} user. Backup otomatis tersimpan.`,
+                [...resetParts]
+              )
+            }
           />
         </div>
       </div>
@@ -772,11 +883,17 @@ export const DataMaintenancePanel: React.FC<DataMaintenancePanelProps> = ({
               const safePage = Math.min(logPage, Math.max(1, Math.ceil(log.length / maintPageSize)));
               return log.slice((safePage - 1) * maintPageSize, safePage * maintPageSize);
             })().map((l) => (
-              <li key={l.id} className="flex items-center gap-2 text-xs text-zinc-400">
+              <li key={l.id} className="flex items-center gap-2 text-xs text-zinc-400 flex-wrap">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                 <span className="font-bold text-zinc-200">{ACTION_LABEL[l.action] || l.action}</span>
                 <span>oleh {l.actor || '—'}</span>
                 {typeof l.detail?.workers === 'number' && <span>· {l.detail.workers as number} user</span>}
+                {typeof l.detail?.points_expired === 'number' && (l.detail.points_expired as number) > 0 && (
+                  <span className="font-mono text-amber-400">· -{fmtNum(l.detail.points_expired as number)} PTS</span>
+                )}
+                {typeof l.detail?.duration_hours === 'number' && (
+                  <span className="font-mono text-amber-300">· {l.detail.duration_hours as number} jam</span>
+                )}
                 <span className="ml-auto text-zinc-600 whitespace-nowrap">{fmtDate(l.created_at)}</span>
               </li>
             ))}

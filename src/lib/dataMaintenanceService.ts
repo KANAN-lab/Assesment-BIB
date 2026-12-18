@@ -8,13 +8,19 @@ import { supabase } from './supabaseClient';
  */
 
 export type MaintPart =
-  | 'core'
   | 'operational_points'
-  | 'score_history'
+  | 'prestige_points'
+  | 'tier'
+  | 'bib_scores'
+  | 'streak'
   | 'competency'
+  | 'audit_sessions'
+  | 'score_history'
   | 'badges'
   | 'daily_flags'
   | 'sop_scores';
+
+export type MaintPartGroup = 'points' | 'assessment' | 'activity';
 
 export type BackdateDurationHours = 1 | 4 | 24;
 
@@ -32,14 +38,23 @@ export interface AuditBackdateStatus {
 
 export const AUDIT_BACKDATE_LOCK_EVENT = 'gappy_backdate_lock_updated';
 
-export const MAINT_PARTS: { key: MaintPart; label: string; hint: string }[] = [
-  { key: 'core', label: 'Poin, tier, skor BIB & streak', hint: 'Saldo poin (total/operasional/prestise), tier kembali ke Novice, skor BIB 0, streak 0' },
-  { key: 'operational_points', label: 'Poin operasional bulanan saja', hint: 'Hanya reset saldo poin harian ke 0 (poin prestasi, tier, skor BIB & streak tetap utuh)' },
-  { key: 'score_history', label: 'Riwayat skor (grafik tren)', hint: 'Menghapus riwayat skor BIB & poin' },
-  { key: 'competency', label: 'Skor kompetensi', hint: 'Menghapus skor audit kompetensi per pekerja' },
-  { key: 'badges', label: 'Badge yang diraih', hint: 'Menghapus badge milik pekerja (katalog badge tetap)' },
-  { key: 'daily_flags', label: 'Flag kuis & checklist harian', hint: 'Pekerja bisa mengisi ulang kuis dan checklist hari ini' },
-  { key: 'sop_scores', label: 'Skor kuis SOP', hint: 'Nilai kuis SOP jadi 0 dan penanda poin SOP direset (status selesai tetap)' },
+export const MAINT_PARTS: { key: MaintPart; group: MaintPartGroup; label: string; hint: string }[] = [
+  // Saldo Poin & Tier (independen per dompet/field)
+  { key: 'operational_points', group: 'points', label: 'Poin Operasional (Harian)', hint: 'Reset saldo poin harian ke 0; Poin Prestasi, Tier, BIB & Streak tetap utuh' },
+  { key: 'prestige_points', group: 'points', label: 'Poin Prestasi (Permanen)', hint: 'Reset saldo poin prestasi (Kaizen/SIO/K3) ke 0; Poin Operasional tetap utuh' },
+  { key: 'tier', group: 'points', label: 'Tier Pekerja', hint: 'Kembalikan pangkat tier ke Novice Operational tanpa mengubah saldo poin atau BIB' },
+  { key: 'streak', group: 'points', label: 'Streak Harian', hint: 'Reset jumlah hari streak beruntun ke 0 tanpa menyentuh poin atau skor BIB' },
+
+  // Skor BIB & Audit Kompetensi
+  { key: 'bib_scores', group: 'assessment', label: 'Skor BIB Aktif (B · I · Bn)', hint: 'Reset Behavior, Integrity, Benchmark & Total BIB di profil ke 0 (poin & arsip tetap aman)' },
+  { key: 'competency', group: 'assessment', label: 'Skor Matriks Kompetensi (54 Item)', hint: 'Menghapus rincian nilai item audit kompetensi aktif per pekerja' },
+  { key: 'audit_sessions', group: 'assessment', label: 'Arsip Sesi Audit & Backdate (Rapor)', hint: 'Menghapus riwayat sesi audit bulanan & backdate (competency_audit_sessions)' },
+  { key: 'score_history', group: 'assessment', label: 'Riwayat Skor Harian (Grafik Tren)', hint: 'Menghapus log titik grafik tren poin & skor harian (score_history)' },
+
+  // Aktivitas Harian, Badge & SOP
+  { key: 'daily_flags', group: 'activity', label: 'Flag Kuis & Checklist Harian', hint: 'Pekerja dapat mengisi ulang Kuis Safety dan Pre-Shift Checklist hari ini' },
+  { key: 'badges', group: 'activity', label: 'Badge yang Diraih', hint: 'Menghapus lencana milik pekerja (master katalog badge tetap aman)' },
+  { key: 'sop_scores', group: 'activity', label: 'Skor Kuis SOP', hint: 'Nilai kuis SOP jadi 0 dan penanda poin SOP direset (status selesai tetap)' },
 ];
 
 export interface BackupMeta {

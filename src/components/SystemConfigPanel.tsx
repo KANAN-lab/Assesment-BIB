@@ -64,10 +64,11 @@ function formatCountdown(totalSec: number): string {
 
 interface SystemConfigPanelProps {
   currentAdminId?: string;
+  currentAdminName?: string;
   onToast?: (message: string) => void;
 }
 
-export const SystemConfigPanel: React.FC<SystemConfigPanelProps> = ({ currentAdminId, onToast }) => {
+export const SystemConfigPanel: React.FC<SystemConfigPanelProps> = ({ currentAdminId, currentAdminName, onToast }) => {
   const [config, setConfig] = useState<SystemConfig>(() => SystemConfigService.getConfig());
   const [savedSuccess, setSavedSuccess] = useState(false);
 
@@ -92,15 +93,23 @@ export const SystemConfigPanel: React.FC<SystemConfigPanelProps> = ({ currentAdm
   const [backdateReason, setBackdateReason] = useState<string>('');
   const [backdateLocking, setBackdateLocking] = useState<boolean>(false);
   const [backdateRemainingSec, setBackdateRemainingSec] = useState<number>(0);
+  // Target kedaluwarsa berbasis remainingSec dari server (kebal selisih jam lokal PC vs server)
+  const [backdateExpiresLocalMs, setBackdateExpiresLocalMs] = useState<number | null>(null);
 
-  const actorLabel = currentAdminId || 'System Administrator';
+  const actorLabel = currentAdminName?.trim() || currentAdminId || 'System Administrator';
 
   const refreshBackdateStatus = useCallback(async () => {
     setBackdateLoading(true);
     try {
       const st = await DataMaintenanceService.getBackdateStatus();
       setBackdateStatus(st);
-      setBackdateRemainingSec(st.active ? st.remainingSec : 0);
+      if (st.active && st.remainingSec > 0) {
+        setBackdateRemainingSec(st.remainingSec);
+        setBackdateExpiresLocalMs(Date.now() + st.remainingSec * 1000);
+      } else {
+        setBackdateRemainingSec(0);
+        setBackdateExpiresLocalMs(null);
+      }
     } finally {
       setBackdateLoading(false);
     }
@@ -113,12 +122,10 @@ export const SystemConfigPanel: React.FC<SystemConfigPanelProps> = ({ currentAdm
   }, [refreshBackdateStatus]);
 
   useEffect(() => {
-    if (!backdateStatus?.active || !backdateStatus.unlockedUntil) return;
-    const untilMs = new Date(backdateStatus.unlockedUntil).getTime();
-    if (isNaN(untilMs)) return;
+    if (!backdateStatus?.active || !backdateExpiresLocalMs) return;
 
     const timer = window.setInterval(() => {
-      const left = Math.max(0, Math.floor((untilMs - Date.now()) / 1000));
+      const left = Math.max(0, Math.ceil((backdateExpiresLocalMs - Date.now()) / 1000));
       setBackdateRemainingSec(left);
       if (left <= 0) {
         window.clearInterval(timer);
@@ -127,7 +134,7 @@ export const SystemConfigPanel: React.FC<SystemConfigPanelProps> = ({ currentAdm
     }, 1000);
 
     return () => window.clearInterval(timer);
-  }, [backdateStatus?.active, backdateStatus?.unlockedUntil, refreshBackdateStatus]);
+  }, [backdateStatus?.active, backdateExpiresLocalMs, refreshBackdateStatus]);
 
   const handleLockBackdateNow = async () => {
     setBackdateLocking(true);
@@ -1500,8 +1507,8 @@ export const SystemConfigPanel: React.FC<SystemConfigPanelProps> = ({ currentAdm
 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-amber-500/20">
             <p className="text-[11px] text-amber-200/80 leading-relaxed">
-              Buka <b className="text-amber-100">Konsol Supervisor → Tim &amp; Matrix Audit → Buka Audit Matrix</b> dengan akun
-              System Administrator untuk memilih tanggal lampau. Segera kunci kembali setelah selesai.
+              Buka <b className="text-amber-100">Konsol Supervisor → Tim &amp; Matrix Audit → Buka Audit Matrix</b> atau{' '}
+              <b className="text-amber-100">Konsol HR → Audit Matriks</b> dengan akun System Administrator untuk memilih tanggal lampau. Segera kunci kembali setelah selesai.
             </p>
             <button
               type="button"

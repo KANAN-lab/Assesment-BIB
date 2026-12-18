@@ -19,14 +19,34 @@ const corsHeaders = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
-const VALID_PARTS = ['core', 'operational_points', 'score_history', 'competency', 'badges', 'daily_flags', 'sop_scores'];
+const VALID_PARTS = [
+  'core',
+  'points_only',
+  'operational_points',
+  'prestige_points',
+  'tier',
+  'bib_scores',
+  'streak',
+  'score_history',
+  'competency',
+  'audit_sessions',
+  'badges',
+  'daily_flags',
+  'sop_scores',
+];
 const VALID_BACKDATE_PARTS = ['backdate_1h', 'backdate_4h', 'backdate_24h'];
 const PART_LABEL: Record<string, string> = {
-  core: 'Poin, tier, skor BIB, streak',
-  operational_points: 'Poin operasional bulanan saja (poin prestasi & tier tetap aman)',
-  score_history: 'Riwayat skor',
-  competency: 'Skor kompetensi',
-  badges: 'Badge',
+  core: 'Poin, tier, skor BIB & streak (paket lama)',
+  points_only: 'Semua saldo poin (paket lama)',
+  operational_points: 'Poin Operasional (Harian)',
+  prestige_points: 'Poin Prestasi (Permanen)',
+  tier: 'Tier Pekerja (kembali ke Novice)',
+  bib_scores: 'Skor BIB (Behavior, Integrity, Benchmark & Total)',
+  streak: 'Streak Harian',
+  score_history: 'Riwayat skor (grafik tren harian)',
+  competency: 'Skor matriks kompetensi aktif (54 item)',
+  audit_sessions: 'Arsip sesi audit & backdate (Rapor Bulanan)',
+  badges: 'Badge yang diraih',
   daily_flags: 'Flag kuis & checklist harian',
   sop_scores: 'Skor kuis SOP',
   backdate_1h: 'Audit Backdate aktif 1 Jam (auto-lock otomatis · khusus System Administrator)',

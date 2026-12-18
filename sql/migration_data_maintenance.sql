@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS public.admin_backups (
 
 CREATE TABLE IF NOT EXISTS public.admin_otp_requests (
   id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  action     TEXT NOT NULL CHECK (action IN ('reset', 'restore')),
+  action     TEXT NOT NULL CHECK (action IN ('reset', 'restore', 'unlock_backdate')),
   scope_hash TEXT NOT NULL,
   code_hash  TEXT NOT NULL,
   attempts   INTEGER NOT NULL DEFAULT 0,
@@ -42,6 +42,30 @@ CREATE TABLE IF NOT EXISTS public.admin_otp_requests (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   expires_at TIMESTAMPTZ NOT NULL
 );
+
+-- Pastikan CHECK constraint pada instalasi lama juga mendukung 'unlock_backdate'
+DO $$
+DECLARE
+  v_con_name TEXT;
+BEGIN
+  FOR v_con_name IN
+    SELECT con.conname
+    FROM pg_constraint con
+    JOIN pg_class rel ON rel.oid = con.conrelid
+    JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
+    WHERE nsp.nspname = 'public'
+      AND rel.relname = 'admin_otp_requests'
+      AND con.contype = 'c'
+      AND pg_get_constraintdef(con.oid) ILIKE '%action%'
+  LOOP
+    EXECUTE format('ALTER TABLE public.admin_otp_requests DROP CONSTRAINT IF EXISTS %I', v_con_name);
+  END LOOP;
+
+  ALTER TABLE public.admin_otp_requests
+    ADD CONSTRAINT admin_otp_requests_action_check
+    CHECK (action IN ('reset', 'restore', 'unlock_backdate'));
+END;
+$$;
 
 CREATE INDEX IF NOT EXISTS idx_admin_otp_requests_created ON public.admin_otp_requests (created_at DESC);
 
@@ -110,7 +134,7 @@ DECLARE
   v_id    UUID := gen_random_uuid();
   v_scope TEXT;
 BEGIN
-  IF p_action NOT IN ('reset', 'restore') THEN
+  IF p_action NOT IN ('reset', 'restore', 'unlock_backdate') THEN
     RETURN jsonb_build_object('ok', false, 'error', 'Aksi tidak valid.');
   END IF;
 
@@ -187,14 +211,27 @@ END;
 $$;
 
 -- Snapshot semua jenis nilai untuk user tertentu (NULL = semua user).
--- Kolom password TIDAK diambil.
+-- Kolom password TIDAK diambil. Tabel competency_audit_sessions ikut diambil bila sudah dimigrasi.
 CREATE OR REPLACE FUNCTION public.maint_snapshot(p_worker_ids TEXT[])
 RETURNS JSONB
-LANGUAGE sql STABLE SECURITY DEFINER
+LANGUAGE plpgsql STABLE SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
-  SELECT jsonb_build_object(
-    'version', 1,
+DECLARE
+  v_audit_sessions JSONB := '[]'::jsonb;
+BEGIN
+  IF to_regclass('public.competency_audit_sessions') IS NOT NULL THEN
+    EXECUTE $q$
+      SELECT COALESCE(jsonb_agg(to_jsonb(a)), '[]'::jsonb)
+      FROM public.competency_audit_sessions a
+      WHERE $1 IS NULL OR a.worker_id = ANY($1)
+    $q$
+    INTO v_audit_sessions
+    USING p_worker_ids;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'version', 2,
     'workers', COALESCE((
       SELECT jsonb_agg(jsonb_build_object(
         'id', w.id, 'employee_id', w.employee_id, 'name', w.name, 'division', w.division,
@@ -212,6 +249,7 @@ AS $$
     'competency', COALESCE((
       SELECT jsonb_agg(to_jsonb(c)) FROM worker_competency_scores c
       WHERE p_worker_ids IS NULL OR c.worker_id = ANY(p_worker_ids)), '[]'::jsonb),
+    'audit_sessions', COALESCE(v_audit_sessions, '[]'::jsonb),
     'badges', COALESCE((
       SELECT jsonb_agg(to_jsonb(b)) FROM worker_badges b
       WHERE p_worker_ids IS NULL OR b.worker_id = ANY(p_worker_ids)), '[]'::jsonb),
@@ -221,6 +259,7 @@ AS $$
       FROM worker_sop_progress p
       WHERE p_worker_ids IS NULL OR p.worker_id = ANY(p_worker_ids)), '[]'::jsonb)
   );
+END;
 $$;
 
 -- Simpan backup + pangkas ke 10 terbaru.
@@ -303,7 +342,10 @@ AS $$
 $$;
 
 -- 3e. RESET nilai (wajib OTP). p_worker_ids NULL = semua user.
---     p_parts: core, operational_points, score_history, competency, badges, daily_flags, sop_scores
+--     p_parts granular:
+--       operational_points, prestige_points, tier, bib_scores, streak,
+--       competency, audit_sessions, score_history, badges, daily_flags, sop_scores
+--     (legacy shorthand tetap diterima untuk kompatibilitas: core, points_only)
 CREATE OR REPLACE FUNCTION public.maint_reset(
   p_actor      TEXT,
   p_worker_ids TEXT[],
@@ -319,7 +361,18 @@ DECLARE
   v_backup_label  TEXT;
   v_affected      INT := 0;
   v_total_expired BIGINT := 0;
-  v_valid         TEXT[] := ARRAY['core','operational_points','score_history','competency','badges','daily_flags','sop_scores'];
+  v_valid         TEXT[] := ARRAY[
+    'core','points_only',
+    'operational_points','prestige_points','tier','bib_scores','streak',
+    'score_history','competency','audit_sessions','badges','daily_flags','sop_scores'
+  ];
+  v_reset_op      BOOLEAN;
+  v_reset_pr      BOOLEAN;
+  v_reset_tier    BOOLEAN;
+  v_reset_bib     BOOLEAN;
+  v_reset_streak  BOOLEAN;
+  v_reset_daily   BOOLEAN;
+  v_actor         TEXT := COALESCE(NULLIF(trim(p_actor), ''), 'Administrator');
 BEGIN
   IF p_parts IS NULL OR cardinality(p_parts) = 0 OR NOT (p_parts <@ v_valid) THEN
     RETURN jsonb_build_object('ok', false, 'error', 'Pilih minimal satu jenis data yang valid.');
@@ -333,53 +386,86 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'error', v_err);
   END IF;
 
+  v_reset_op     := ('core' = ANY(p_parts)) OR ('points_only' = ANY(p_parts)) OR ('operational_points' = ANY(p_parts));
+  v_reset_pr     := ('core' = ANY(p_parts)) OR ('points_only' = ANY(p_parts)) OR ('prestige_points' = ANY(p_parts));
+  v_reset_tier   := ('core' = ANY(p_parts)) OR ('points_only' = ANY(p_parts)) OR ('tier' = ANY(p_parts));
+  v_reset_bib    := ('core' = ANY(p_parts)) OR ('bib_scores' = ANY(p_parts));
+  v_reset_streak := ('core' = ANY(p_parts)) OR ('streak' = ANY(p_parts));
+  v_reset_daily  := ('daily_flags' = ANY(p_parts));
+
   v_backup_label := CASE
     WHEN p_parts = ARRAY['operational_points'] THEN 'Otomatis sebelum reset bulanan poin operasional'
-    ELSE 'Otomatis sebelum reset'
+    WHEN p_parts = ARRAY['prestige_points'] THEN 'Otomatis sebelum reset poin prestasi'
+    WHEN p_parts <@ ARRAY['operational_points','prestige_points','points_only'] THEN 'Otomatis sebelum reset saldo poin'
+    ELSE 'Otomatis sebelum reset (' || array_to_string(p_parts, ', ') || ')'
   END;
 
   -- Backup otomatis SEBELUM menghapus apa pun (satu transaksi dengan reset).
-  v_backup := maint_store_backup(p_actor, v_backup_label, 'auto_before_reset', p_worker_ids);
+  v_backup := maint_store_backup(v_actor, left(v_backup_label, 120), 'auto_before_reset', p_worker_ids);
 
-  IF 'core' = ANY(p_parts) THEN
-    UPDATE workers SET
-      total_points = 0, operational_points = 0, prestige_points = 0,
-      bib_behavior = 0, bib_integrity = 0, bib_benchmark = 0, bib_total_score = 0,
-      streak_days = 0, tier = 'Novice Operational'
-    WHERE p_worker_ids IS NULL OR id = ANY(p_worker_ids);
-    GET DIAGNOSTICS v_affected = ROW_COUNT;
-  ELSIF 'operational_points' = ANY(p_parts) THEN
-    SELECT COALESCE(SUM(operational_points), 0) INTO v_total_expired
+  -- Hitung total poin yang benar-benar hangus & catat ke Buku Kas Poin (activity_log)
+  IF v_reset_op OR v_reset_pr THEN
+    SELECT COALESCE(SUM(
+      (CASE WHEN v_reset_op THEN COALESCE(operational_points, 0) ELSE 0 END) +
+      (CASE WHEN v_reset_pr THEN COALESCE(prestige_points, 0) ELSE 0 END)
+    ), 0) INTO v_total_expired
     FROM workers
-    WHERE (p_worker_ids IS NULL OR id = ANY(p_worker_ids))
-      AND COALESCE(operational_points, 0) > 0;
+    WHERE p_worker_ids IS NULL OR id = ANY(p_worker_ids);
 
-    -- Catat ke Buku Kas Poin pekerja (activity_log) agar riwayat tetap transparan
     INSERT INTO activity_log (worker_id, worker_name, action, detail, created_at)
     SELECT
       id,
       name,
       'points_expired',
-      'Siklus Bulanan Berakhir: ' || operational_points || ' PTS Operasional hangus. Saldo Prestasi (' || COALESCE(prestige_points, 0) || ' PTS) tetap aman.',
+      CASE
+        WHEN v_reset_op AND v_reset_pr THEN
+          'Reset Poin oleh ' || v_actor || ': ' ||
+          (COALESCE(operational_points, 0) + COALESCE(prestige_points, 0)) ||
+          ' PTS (Op: ' || COALESCE(operational_points, 0) || ', Pr: ' || COALESCE(prestige_points, 0) || ') direset ke 0.'
+        WHEN v_reset_op THEN
+          'Siklus Bulanan Berakhir: ' || COALESCE(operational_points, 0) ||
+          ' PTS Operasional hangus. Saldo Prestasi (' || COALESCE(prestige_points, 0) || ' PTS) tetap aman.'
+        ELSE
+          'Reset Poin Prestasi oleh ' || v_actor || ': ' || COALESCE(prestige_points, 0) ||
+          ' PTS Prestasi direset ke 0. Saldo Operasional (' || COALESCE(operational_points, 0) || ' PTS) tetap aman.'
+      END,
       NOW()
     FROM workers
     WHERE (p_worker_ids IS NULL OR id = ANY(p_worker_ids))
-      AND COALESCE(operational_points, 0) > 0;
+      AND (
+        (v_reset_op AND COALESCE(operational_points, 0) > 0) OR
+        (v_reset_pr AND COALESCE(prestige_points, 0) > 0)
+      );
+  END IF;
 
+  -- Satu UPDATE atomik pada tabel workers hanya menyentuh kolom yang dipilih
+  IF v_reset_op OR v_reset_pr OR v_reset_tier OR v_reset_bib OR v_reset_streak OR v_reset_daily THEN
     UPDATE workers SET
-      operational_points = 0,
-      total_points = COALESCE(prestige_points, 0),
-      updated_at = NOW()
+      operational_points       = CASE WHEN v_reset_op THEN 0 ELSE operational_points END,
+      prestige_points          = CASE WHEN v_reset_pr THEN 0 ELSE prestige_points END,
+      total_points             = CASE
+                                   WHEN v_reset_op AND v_reset_pr THEN 0
+                                   WHEN v_reset_op THEN COALESCE(prestige_points, 0)
+                                   WHEN v_reset_pr THEN COALESCE(operational_points, 0)
+                                   ELSE total_points
+                                 END,
+      tier                     = CASE WHEN v_reset_tier THEN 'Novice Operational' ELSE tier END,
+      bib_behavior             = CASE WHEN v_reset_bib THEN 0 ELSE bib_behavior END,
+      bib_integrity            = CASE WHEN v_reset_bib THEN 0 ELSE bib_integrity END,
+      bib_benchmark            = CASE WHEN v_reset_bib THEN 0 ELSE bib_benchmark END,
+      bib_total_score          = CASE WHEN v_reset_bib THEN 0 ELSE bib_total_score END,
+      streak_days              = CASE WHEN v_reset_streak THEN 0 ELSE streak_days END,
+      daily_quiz_completed     = CASE WHEN v_reset_daily THEN false ELSE daily_quiz_completed END,
+      pre_shift_checklist_done = CASE WHEN v_reset_daily THEN false ELSE pre_shift_checklist_done END,
+      updated_at               = NOW()
     WHERE (p_worker_ids IS NULL OR id = ANY(p_worker_ids))
-      AND COALESCE(operational_points, 0) > 0;
+      AND (
+        NOT (p_parts = ARRAY['operational_points'])
+        OR COALESCE(operational_points, 0) > 0
+      );
     GET DIAGNOSTICS v_affected = ROW_COUNT;
   ELSE
     SELECT count(*) INTO v_affected FROM workers WHERE p_worker_ids IS NULL OR id = ANY(p_worker_ids);
-  END IF;
-
-  IF 'daily_flags' = ANY(p_parts) THEN
-    UPDATE workers SET daily_quiz_completed = false, pre_shift_checklist_done = false
-    WHERE p_worker_ids IS NULL OR id = ANY(p_worker_ids);
   END IF;
 
   IF 'score_history' = ANY(p_parts) THEN
@@ -388,6 +474,11 @@ BEGIN
 
   IF 'competency' = ANY(p_parts) THEN
     DELETE FROM worker_competency_scores WHERE p_worker_ids IS NULL OR worker_id = ANY(p_worker_ids);
+  END IF;
+
+  IF 'audit_sessions' = ANY(p_parts) AND to_regclass('public.competency_audit_sessions') IS NOT NULL THEN
+    EXECUTE 'DELETE FROM public.competency_audit_sessions WHERE $1 IS NULL OR worker_id = ANY($1)'
+    USING p_worker_ids;
   END IF;
 
   IF 'badges' = ANY(p_parts) THEN
@@ -400,7 +491,7 @@ BEGIN
   END IF;
 
   INSERT INTO admin_maintenance_log (action, actor, detail)
-  VALUES ('reset', p_actor, jsonb_build_object(
+  VALUES ('reset', v_actor, jsonb_build_object(
     'backup_id', v_backup, 'parts', p_parts,
     'scope', CASE WHEN p_worker_ids IS NULL THEN 'all' ELSE 'selected' END,
     'workers', v_affected,
@@ -427,11 +518,21 @@ LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 DECLARE
-  v_err     TEXT;
-  v_payload JSONB;
-  v_ids     TEXT[];
-  v_pre     UUID;
-  v_valid   TEXT[] := ARRAY['core','operational_points','score_history','competency','badges','daily_flags','sop_scores'];
+  v_err         TEXT;
+  v_payload     JSONB;
+  v_ids         TEXT[];
+  v_pre         UUID;
+  v_valid       TEXT[] := ARRAY[
+    'core','points_only',
+    'operational_points','prestige_points','tier','bib_scores','streak',
+    'score_history','competency','audit_sessions','badges','daily_flags','sop_scores'
+  ];
+  v_rest_op     BOOLEAN;
+  v_rest_pr     BOOLEAN;
+  v_rest_tier   BOOLEAN;
+  v_rest_bib    BOOLEAN;
+  v_rest_streak BOOLEAN;
+  v_rest_daily  BOOLEAN;
 BEGIN
   IF p_parts IS NULL OR cardinality(p_parts) = 0 OR NOT (p_parts <@ v_valid) THEN
     RETURN jsonb_build_object('ok', false, 'error', 'Pilih minimal satu jenis data yang valid.');
@@ -447,6 +548,13 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'error', v_err);
   END IF;
 
+  v_rest_op     := ('core' = ANY(p_parts)) OR ('points_only' = ANY(p_parts)) OR ('operational_points' = ANY(p_parts));
+  v_rest_pr     := ('core' = ANY(p_parts)) OR ('points_only' = ANY(p_parts)) OR ('prestige_points' = ANY(p_parts));
+  v_rest_tier   := ('core' = ANY(p_parts)) OR ('points_only' = ANY(p_parts)) OR ('tier' = ANY(p_parts));
+  v_rest_bib    := ('core' = ANY(p_parts)) OR ('bib_scores' = ANY(p_parts));
+  v_rest_streak := ('core' = ANY(p_parts)) OR ('streak' = ANY(p_parts));
+  v_rest_daily  := ('daily_flags' = ANY(p_parts));
+
   -- Backup kondisi saat ini sebelum menimpa (agar pemulihan pun bisa dibatalkan).
   v_pre := maint_store_backup(p_actor, 'Otomatis sebelum pulihkan', 'auto_before_restore', NULL);
 
@@ -455,29 +563,25 @@ BEGIN
   FROM workers w
   WHERE w.id IN (SELECT x->>'id' FROM jsonb_array_elements(v_payload->'workers') x);
 
-  IF 'core' = ANY(p_parts) THEN
+  IF v_rest_op OR v_rest_pr OR v_rest_tier OR v_rest_bib OR v_rest_streak OR v_rest_daily THEN
     UPDATE workers w SET
-      total_points = r.total_points, operational_points = r.operational_points,
-      prestige_points = r.prestige_points, tier = r.tier,
-      bib_behavior = r.bib_behavior, bib_integrity = r.bib_integrity,
-      bib_benchmark = r.bib_benchmark, bib_total_score = r.bib_total_score,
-      streak_days = r.streak_days
-    FROM jsonb_populate_recordset(NULL::workers, v_payload->'workers') r
-    WHERE w.id = r.id;
-  ELSIF 'operational_points' = ANY(p_parts) THEN
-    -- Pulihkan poin operasional saja tanpa menimpa poin prestasi baru pasca-reset
-    UPDATE workers w SET
-      operational_points = COALESCE(r.operational_points, 0),
-      total_points = COALESCE(w.prestige_points, 0) + COALESCE(r.operational_points, 0),
-      updated_at = NOW()
-    FROM jsonb_populate_recordset(NULL::workers, v_payload->'workers') r
-    WHERE w.id = r.id;
-  END IF;
-
-  IF 'daily_flags' = ANY(p_parts) THEN
-    UPDATE workers w SET
-      daily_quiz_completed = r.daily_quiz_completed,
-      pre_shift_checklist_done = r.pre_shift_checklist_done
+      operational_points       = CASE WHEN v_rest_op THEN COALESCE(r.operational_points, 0) ELSE w.operational_points END,
+      prestige_points          = CASE WHEN v_rest_pr THEN COALESCE(r.prestige_points, 0) ELSE w.prestige_points END,
+      total_points             = CASE
+                                   WHEN v_rest_op AND v_rest_pr THEN COALESCE(r.operational_points, 0) + COALESCE(r.prestige_points, 0)
+                                   WHEN v_rest_op THEN COALESCE(w.prestige_points, 0) + COALESCE(r.operational_points, 0)
+                                   WHEN v_rest_pr THEN COALESCE(w.operational_points, 0) + COALESCE(r.prestige_points, 0)
+                                   ELSE w.total_points
+                                 END,
+      tier                     = CASE WHEN v_rest_tier THEN COALESCE(r.tier, w.tier) ELSE w.tier END,
+      bib_behavior             = CASE WHEN v_rest_bib THEN COALESCE(r.bib_behavior, 0) ELSE w.bib_behavior END,
+      bib_integrity            = CASE WHEN v_rest_bib THEN COALESCE(r.bib_integrity, 0) ELSE w.bib_integrity END,
+      bib_benchmark            = CASE WHEN v_rest_bib THEN COALESCE(r.bib_benchmark, 0) ELSE w.bib_benchmark END,
+      bib_total_score          = CASE WHEN v_rest_bib THEN COALESCE(r.bib_total_score, 0) ELSE w.bib_total_score END,
+      streak_days              = CASE WHEN v_rest_streak THEN COALESCE(r.streak_days, 0) ELSE w.streak_days END,
+      daily_quiz_completed     = CASE WHEN v_rest_daily THEN COALESCE(r.daily_quiz_completed, false) ELSE w.daily_quiz_completed END,
+      pre_shift_checklist_done = CASE WHEN v_rest_daily THEN COALESCE(r.pre_shift_checklist_done, false) ELSE w.pre_shift_checklist_done END,
+      updated_at               = NOW()
     FROM jsonb_populate_recordset(NULL::workers, v_payload->'workers') r
     WHERE w.id = r.id;
   END IF;
@@ -496,6 +600,21 @@ BEGIN
     SELECT * FROM jsonb_populate_recordset(NULL::worker_competency_scores, v_payload->'competency') r
     WHERE r.worker_id = ANY(v_ids)
     ON CONFLICT (worker_id, competency_id) DO NOTHING;
+  END IF;
+
+  IF 'audit_sessions' = ANY(p_parts)
+     AND to_regclass('public.competency_audit_sessions') IS NOT NULL
+     AND v_payload ? 'audit_sessions'
+     AND jsonb_typeof(v_payload->'audit_sessions') = 'array' THEN
+    EXECUTE 'DELETE FROM public.competency_audit_sessions WHERE worker_id = ANY($1)'
+    USING v_ids;
+    EXECUTE $q$
+      INSERT INTO public.competency_audit_sessions
+      SELECT * FROM jsonb_populate_recordset(NULL::public.competency_audit_sessions, $1) r
+      WHERE r.worker_id = ANY($2)
+      ON CONFLICT (id) DO NOTHING
+    $q$
+    USING v_payload->'audit_sessions', v_ids;
   END IF;
 
   IF 'badges' = ANY(p_parts) THEN

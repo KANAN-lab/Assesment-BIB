@@ -935,7 +935,9 @@ export const SupervisorConsole: React.FC<SupervisorConsoleProps> = ({
                 <div className="min-w-0">
                   <div className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider">Total Poin Reward</div>
                   <div className="text-sm font-black text-white">{activeWorker.totalPoints.toLocaleString()} <span className="text-[10px] font-normal text-zinc-500">PTS</span></div>
-                  <div className="text-[9px] text-amber-400 font-semibold mt-0.5 truncate">Dapat Ditukar Katalog</div>
+                  <div className="text-[9px] text-amber-400 font-semibold mt-0.5 truncate font-mono">
+                    Op: {(activeWorker.operationalPoints ?? 0).toLocaleString()} · Pr: {(activeWorker.prestigePoints ?? 0).toLocaleString()}
+                  </div>
                 </div>
               </div>
 

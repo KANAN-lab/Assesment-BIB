@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import type { CompetencyAuditSession, AuditCategorySummarySnapshot } from '../types/assessment';
 import { matrixEngine } from '../domain/CompetencyMatrixEngine';
+import { isBackdatedSession } from '../lib/auditSessionService';
 
 interface AuditReportCardModalProps {
   session: CompetencyAuditSession;
@@ -313,6 +314,11 @@ export const AuditReportCardModal: React.FC<AuditReportCardModalProps> = ({
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-zinc-800 text-zinc-300 border border-zinc-700 shrink-0">
                   {activeSession.employeeId || activeSession.workerId}
                 </span>
+                {isBackdatedSession(activeSession) && (
+                  <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/35 shrink-0">
+                    Audit Backdate
+                  </span>
+                )}
               </div>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-zinc-400 mt-1">
                 <span>{activeSession.roleSnapshot} · Divisi {activeSession.divisionSnapshot}</span>

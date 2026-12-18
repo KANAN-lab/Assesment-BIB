@@ -1608,7 +1608,8 @@ export async function saveWorkerCompetencyScores(
   calculatedBibBehavior: number,
   calculatedBibBenchmark: number,
   calculatedBibIntegrity?: number,
-  integrityDetail?: string
+  integrityDetail?: string,
+  options?: { skipActivityLog?: boolean }
 ): Promise<void> {
   const rows = Object.entries(scores).map(([competencyId, score]) => ({
     worker_id: workerId,
@@ -1652,17 +1653,19 @@ export async function saveWorkerCompetencyScores(
     if (updateErr) throw updateErr;
 
     // Jejak audit resmi (termasuk rincian 4 indikator integritas universal jika tersedia)
-    try {
-      const detailText = integrityDetail
-        ? `Audit Matriks BIB: B=${calculatedBibBehavior}, I=${integrity}, Bn=${calculatedBibBenchmark} → Total ${newTotal} (${integrityDetail})`
-        : `Audit Matriks BIB: B=${calculatedBibBehavior}, I=${integrity}, Bn=${calculatedBibBenchmark} → Total ${newTotal}`;
-      await supabase.from('activity_log').insert({
-        worker_id: workerId,
-        worker_name: currentWorker.name || 'Pekerja',
-        action: 'supervisor_audit',
-        detail: detailText,
-      });
-    } catch { }
+    if (!options?.skipActivityLog) {
+      try {
+        const detailText = integrityDetail
+          ? `Audit Matriks BIB: B=${calculatedBibBehavior}, I=${integrity}, Bn=${calculatedBibBenchmark} → Total ${newTotal} (${integrityDetail})`
+          : `Audit Matriks BIB: B=${calculatedBibBehavior}, I=${integrity}, Bn=${calculatedBibBenchmark} → Total ${newTotal}`;
+        await supabase.from('activity_log').insert({
+          worker_id: workerId,
+          worker_name: currentWorker.name || 'Pekerja',
+          action: 'supervisor_audit',
+          detail: detailText,
+        });
+      } catch { }
+    }
   }
 }
 
@@ -3333,29 +3336,49 @@ export async function deductWorkerPoints(
     }
 
     if (worker) {
-      const currentPts = Number(worker.total_points || 0);
-      const currentOp = Number(worker.operational_points || 0);
-      const currentPr = Number(worker.prestige_points || Math.max(0, currentPts - currentOp));
+      let newOp: number;
+      let newPr: number;
+      let newTotalPoints: number;
+      let deductOp = 0;
+      let deductPr = 0;
 
-      const deductOp = Math.min(currentOp, pointsToDeduct);
-      const deductPr = Math.min(currentPr, pointsToDeduct - deductOp);
+      if (rpcSuccess) {
+        // RPC deduct_worker_points sudah memotong saldo secara atomik di DB — JANGAN potong ulang!
+        newOp = Math.max(0, Number(worker.operational_points || 0));
+        newPr = Math.max(0, Number(worker.prestige_points || 0));
+        newTotalPoints = Math.max(0, Number(worker.total_points ?? (newOp + newPr)));
+        const syncedTier = WorkerEntity.calculateTier(newTotalPoints);
+        if (syncedTier !== worker.tier) {
+          await supabase
+            .from('workers')
+            .update({ tier: syncedTier, updated_at: new Date().toISOString() })
+            .eq('id', worker.id);
+        }
+      } else {
+        // Fallback client-side hanya bila RPC gagal / belum tersedia
+        const currentPts = Number(worker.total_points || 0);
+        const currentOp = Number(worker.operational_points || 0);
+        const currentPr = Number(worker.prestige_points ?? Math.max(0, currentPts - currentOp));
 
-      const newOp = Math.max(0, currentOp - deductOp);
-      const newPr = Math.max(0, currentPr - deductPr);
-      const newTotalPoints = newOp + newPr;
-      const newTier = WorkerEntity.calculateTier(newTotalPoints);
+        deductOp = Math.min(currentOp, pointsToDeduct);
+        deductPr = Math.min(currentPr, pointsToDeduct - deductOp);
 
-      // Eksekusi update langsung ke tabel workers untuk memastikan dual-wallet sinkron
-      await supabase
-        .from('workers')
-        .update({
-          total_points: newTotalPoints,
-          operational_points: newOp,
-          prestige_points: newPr,
-          tier: newTier,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', worker.id);
+        newOp = Math.max(0, currentOp - deductOp);
+        newPr = Math.max(0, currentPr - deductPr);
+        newTotalPoints = newOp + newPr;
+        const newTier = WorkerEntity.calculateTier(newTotalPoints);
+
+        await supabase
+          .from('workers')
+          .update({
+            total_points: newTotalPoints,
+            operational_points: newOp,
+            prestige_points: newPr,
+            tier: newTier,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', worker.id);
+      }
 
       // Snapshot riwayat tren skor
       await insertScoreHistory(worker.id, Number(worker.bib_total_score || 0), newTotalPoints).catch(() => { });
@@ -3378,7 +3401,9 @@ export async function deductWorkerPoints(
         );
       }
 
-      console.info(`[supabaseService] Poin pekerja ${worker.name} (${worker.employee_id}) dipotong Smart Auto-Deduct: -${deductOp} Op, -${deductPr} Pr. Sisa: ${newTotalPoints} PTS.`);
+      console.info(
+        `[supabaseService] Poin pekerja ${worker.name} (${worker.employee_id}) dipotong ${rpcSuccess ? 'via RPC' : `fallback (-${deductOp} Op, -${deductPr} Pr)`}. Sisa: ${newTotalPoints} PTS.`
+      );
       return { success: true, newTotalPoints };
     }
 

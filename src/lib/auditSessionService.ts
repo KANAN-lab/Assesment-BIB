@@ -9,6 +9,12 @@ import type {
 
 const MONTH_SHORT_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 
+export const AUDIT_SESSIONS_UPDATED_EVENT = 'gappy_audit_sessions_updated';
+
+export function isBackdatedSession(session: Pick<CompetencyAuditSession, 'supervisorNotes'>): boolean {
+  return Boolean(session.supervisorNotes && /^\[BACKDATE\s+\d{4}-\d{2}-\d{2}/i.test(session.supervisorNotes.trim()));
+}
+
 function isMissingTableError(error: any): boolean {
   const code = String(error?.code || '');
   const msg = String(error?.message || '').toLowerCase();
@@ -142,6 +148,8 @@ export interface RecordAuditSessionInput {
   supervisorNotes?: string;
   /** Override waktu audit (dipakai hanya untuk Audit Backdate yang terverifikasi OTP Superuser). */
   auditedAtIso?: string;
+  /** Jika true, lempar pesan error asli Supabase alih-alih mengembalikan null (dipakai jalur Audit Backdate). */
+  throwOnError?: boolean;
 }
 
 export async function recordCompetencyAuditSession(
@@ -184,14 +192,25 @@ export async function recordCompetencyAuditSession(
 
     if (error) {
       if (isMissingTableError(error)) {
+        if (input.throwOnError) {
+          throw new Error('Tabel arsip competency_audit_sessions belum tersedia di Supabase. Jalankan sql/migration_audit_sessions.sql terlebih dahulu.');
+        }
         console.warn('[AuditSessionService] Tabel competency_audit_sessions belum dimigrasi — dilewati secara aman.');
         return null;
       }
       console.warn('[AuditSessionService] Gagal menyimpan snapshot audit:', error.message);
+      if (input.throwOnError) {
+        throw new Error(`Gagal menyimpan arsip sesi audit: ${error.message}`);
+      }
       return null;
     }
-    return rowToAuditSession(data);
+    const saved = rowToAuditSession(data);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(AUDIT_SESSIONS_UPDATED_EVENT, { detail: { workerId: input.worker.id, session: saved } }));
+    }
+    return saved;
   } catch (err: any) {
+    if (input.throwOnError) throw err;
     console.warn('[AuditSessionService] Non-blocking error:', err?.message || err);
     return null;
   }

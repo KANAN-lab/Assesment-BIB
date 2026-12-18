@@ -4,7 +4,8 @@ import {
   HardHat,
   Sparkles,
   ShoppingBag,
-  FileCheck
+  FileCheck,
+  CheckCircle2,
 } from 'lucide-react';
 import { WorkerProfile, RewardItem } from '../types/assessment';
 import { RoleEntity } from '../domain/RoleEntity';
@@ -34,6 +35,7 @@ interface GaConsoleProps {
   onUpdateReward?: (rewardId: string, updates: Partial<Omit<RewardItem, 'id'>>) => Promise<void> | void;
   onRestockReward?: (rewardId: string, addStock: number) => Promise<void> | void;
   onDeleteReward?: (rewardId: string) => Promise<void> | void;
+  onWorkersUpdated?: () => void;
 }
 
 type GaTab = 'ppe-stock' | 'audit-5s' | 'rewards-fulfillment' | 'reports';
@@ -47,8 +49,15 @@ export const GaConsole: React.FC<GaConsoleProps> = ({
   onUpdateReward,
   onRestockReward,
   onDeleteReward,
+  onWorkersUpdated,
 }) => {
   const [activeTab, setActiveTab] = useState<GaTab>('ppe-stock');
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(null), 3500);
+  };
 
   const operationalWorkers = useMemo(() => {
     return workers.filter((w) => RoleEntity.isOperationalWorker(w.role) && w.division.toUpperCase() !== 'SYSTEM');
@@ -63,6 +72,12 @@ export const GaConsole: React.FC<GaConsoleProps> = ({
 
   return (
     <div className="space-y-6 animate-fade-in">
+      {toastMsg && (
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-emerald-950/90 border border-emerald-500/40 text-emerald-200 text-xs px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-2 animate-fade-in">
+          <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
+          <span>{toastMsg}</span>
+        </div>
+      )}
       {/* GA Header Banner */}
       <div className="card-elevated p-5 sm:p-6 border border-cyan-500/30 bg-gradient-to-br from-cyan-950/30 via-zinc-950 to-zinc-900 shadow-2xl relative overflow-hidden">
         <div className="absolute top-0 right-0 -mr-16 -mt-16 w-64 h-64 bg-cyan-500/10 rounded-full blur-3xl pointer-events-none" />
@@ -196,7 +211,8 @@ export const GaConsole: React.FC<GaConsoleProps> = ({
             onUpdateReward={onUpdateReward}
             onRestockReward={onRestockReward}
             onDeleteReward={onDeleteReward}
-            showToast={() => {}}
+            onWorkersUpdated={onWorkersUpdated}
+            showToast={showToast}
             showMonthlyReset={false}
           />
         )}
