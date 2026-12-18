@@ -1,0 +1,1561 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Presentasi — Gappy Assessment | PT. Daya Anugrah Mulya</title>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --surface-muted: #f8fafc;
+      --ink: #0f172a;
+      --ink-2: #334155;
+      --ink-3: #64748b;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --navy: #0f172a;
+      --emerald: #059669;
+      --emerald-soft: #ecfdf5;
+      --emerald-border: #a7f3d0;
+      --amber: #d97706;
+      --amber-soft: #fffbeb;
+      --amber-border: #fde68a;
+      --sky: #0284c7;
+      --sky-soft: #f0f9ff;
+      --sky-border: #bae6fd;
+      --rose: #e11d48;
+      --rose-soft: #fff1f2;
+      --rose-border: #fecdd3;
+      --radius: 12px;
+      --font-sans: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+      --font-mono: Consolas, "Cascadia Code", "Courier New", monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      height: 100%;
+      font-family: var(--font-sans);
+      background: #0f172a;
+      color: var(--ink);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* ── App Shell ── */
+    .deck-shell {
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* Top Control Bar */
+    .topbar {
+      height: 50px;
+      background: #0f172a;
+      border-bottom: 1px solid #1e293b;
+      color: #e2e8f0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 20px;
+      gap: 12px;
+      flex-shrink: 0;
+      font-size: 12px;
+    }
+
+    .topbar-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .brand-mark {
+      width: 26px;
+      height: 26px;
+      border-radius: 6px;
+      background: var(--emerald);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 12px;
+      flex-shrink: 0;
+    }
+
+    .topbar-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid #334155;
+      background: #1e293b;
+      color: #e2e8f0;
+      padding: 6px 11px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .btn:hover:not(:disabled) { background: #334155; border-color: #475569; }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn.active { background: var(--emerald); border-color: var(--emerald); color: #fff; }
+
+    .slide-counter {
+      font-family: var(--font-mono);
+      font-weight: 700;
+      color: #cbd5e1;
+      padding: 0 6px;
+      font-size: 12px;
+    }
+
+    /* Progress Bar */
+    .progress-track {
+      height: 3px;
+      background: #1e293b;
+      width: 100%;
+      flex-shrink: 0;
+    }
+    .progress-fill {
+      height: 100%;
+      background: var(--emerald);
+      transition: width 0.25s ease;
+    }
+
+    /* Main Stage */
+    .stage-wrap {
+      flex: 1;
+      display: flex;
+      min-height: 0;
+      background: #1e293b;
+      position: relative;
+    }
+
+    .stage {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      overflow: auto;
+    }
+
+    /* 16:9 Slide Canvas */
+    .slide {
+      display: none;
+      width: 100%;
+      max-width: 1220px;
+      aspect-ratio: 16 / 9;
+      background: var(--surface);
+      border-radius: 14px;
+      box-shadow: 0 24px 60px rgba(2, 6, 23, 0.45);
+      overflow: hidden;
+      flex-direction: column;
+      position: relative;
+    }
+    .slide.active { display: flex; }
+
+    /* Cover Slide Variant */
+    .slide.cover {
+      background: #0f172a;
+      color: #f8fafc;
+    }
+
+    .slide-header {
+      padding: 26px 40px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 20px;
+      flex-shrink: 0;
+      background: var(--surface);
+    }
+
+    .kicker {
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--emerald);
+      margin-bottom: 4px;
+    }
+
+    .slide-title {
+      font-size: 25px;
+      font-weight: 800;
+      color: var(--ink);
+      line-height: 1.2;
+      letter-spacing: -0.02em;
+    }
+
+    .slide-subtitle {
+      font-size: 13px;
+      color: var(--ink-3);
+      margin-top: 4px;
+    }
+
+    .slide-tag {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--ink-3);
+      background: var(--surface-muted);
+      border: 1px solid var(--border);
+      padding: 5px 10px;
+      border-radius: 6px;
+      white-space: nowrap;
+    }
+
+    .slide-body {
+      flex: 1;
+      padding: 22px 40px 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 16px;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .slide-footer {
+      height: 36px;
+      padding: 0 40px;
+      border-top: 1px solid var(--border);
+      background: var(--surface-muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--ink-3);
+      flex-shrink: 0;
+    }
+
+    /* Typography & Utility Grids */
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    .grid-5 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+    .grid-2-1 { display: grid; grid-template-columns: 1.35fr 1fr; gap: 16px; }
+    .grid-1-2 { display: grid; grid-template-columns: 1fr 1.4fr; gap: 16px; }
+
+    .card {
+      background: var(--surface-muted);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 15px 16px;
+    }
+    .card.white { background: var(--surface); }
+    .card.emerald { background: var(--emerald-soft); border-color: var(--emerald-border); }
+    .card.amber { background: var(--amber-soft); border-color: var(--amber-border); }
+    .card.sky { background: var(--sky-soft); border-color: var(--sky-border); }
+    .card.rose { background: var(--rose-soft); border-color: var(--rose-border); }
+    .card.navy { background: var(--navy); border-color: #1e293b; color: #f8fafc; }
+
+    .card-label {
+      font-size: 10px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--ink-3);
+      margin-bottom: 6px;
+    }
+    .card.navy .card-label { color: #94a3b8; }
+
+    .card-title {
+      font-size: 14px;
+      font-weight: 800;
+      color: var(--ink);
+      margin-bottom: 6px;
+      line-height: 1.3;
+    }
+    .card.navy .card-title { color: #ffffff; }
+
+    .card-text {
+      font-size: 12px;
+      color: var(--ink-2);
+      line-height: 1.5;
+    }
+    .card.navy .card-text { color: #cbd5e1; }
+
+    .metric-val {
+      font-size: 28px;
+      font-weight: 800;
+      font-family: var(--font-mono);
+      color: var(--ink);
+      line-height: 1.1;
+    }
+    .metric-val.emerald { color: var(--emerald); }
+    .metric-val.amber { color: var(--amber); }
+    .metric-val.sky { color: var(--sky); }
+    .metric-val.rose { color: var(--rose); }
+
+    ul.clean {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    ul.clean li {
+      font-size: 12.2px;
+      color: var(--ink-2);
+      line-height: 1.45;
+      padding-left: 16px;
+      position: relative;
+    }
+    ul.clean li::before {
+      content: "";
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--emerald);
+      position: absolute;
+      left: 0;
+      top: 6px;
+    }
+    ul.clean.amber li::before { background: var(--amber); }
+    ul.clean.rose li::before { background: var(--rose); }
+    ul.clean.sky li::before { background: var(--sky); }
+    .card.navy ul.clean li { color: #cbd5e1; }
+
+    .pill {
+      display: inline-block;
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink-2);
+      font-family: var(--font-mono);
+    }
+    .pill.emerald { background: var(--emerald-soft); border-color: var(--emerald-border); color: #065f46; }
+    .pill.amber { background: var(--amber-soft); border-color: var(--amber-border); color: #92400e; }
+    .pill.sky { background: var(--sky-soft); border-color: var(--sky-border); color: #075985; }
+    .pill.rose { background: var(--rose-soft); border-color: var(--rose-border); color: #9f1239; }
+
+    .pill-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+
+    /* Table */
+    table.data {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 11.8px;
+    }
+    table.data th {
+      text-align: left;
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--ink-3);
+      background: var(--surface-muted);
+      padding: 8px 10px;
+      border-bottom: 1.5px solid var(--border-strong);
+    }
+    table.data td {
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+      color: var(--ink-2);
+      vertical-align: top;
+      line-height: 1.4;
+    }
+    table.data td strong { color: var(--ink); }
+
+    /* Formula Box */
+    .formula-bar {
+      background: var(--navy);
+      color: #f8fafc;
+      border-radius: 10px;
+      padding: 14px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .formula-expr {
+      font-family: var(--font-mono);
+      font-size: 15px;
+      font-weight: 700;
+      color: #f8fafc;
+    }
+    .formula-expr .em { color: #34d399; }
+    .formula-expr .sk { color: #38bdf8; }
+    .formula-expr .am { color: #fbbf24; }
+
+    /* Flow steps */
+    .flow-row {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .flow-step {
+      background: var(--surface-muted);
+      border: 1px solid var(--border);
+      border-top: 3px solid var(--emerald);
+      border-radius: 10px;
+      padding: 13px 14px;
+    }
+    .flow-step.sky { border-top-color: var(--sky); }
+    .flow-step.amber { border-top-color: var(--amber); }
+    .flow-step.navy { border-top-color: var(--navy); }
+    .step-num {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 800;
+      color: var(--ink-3);
+      margin-bottom: 4px;
+    }
+
+    /* Speaker Notes Drawer */
+    .notes-pane {
+      width: 340px;
+      background: #0f172a;
+      border-left: 1px solid #1e293b;
+      color: #e2e8f0;
+      padding: 18px 20px;
+      overflow-y: auto;
+      display: none;
+      flex-direction: column;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+    .notes-pane.open { display: flex; }
+    .notes-title {
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: #34d399;
+      border-bottom: 1px solid #1e293b;
+      padding-bottom: 8px;
+    }
+    .notes-content {
+      font-size: 13px;
+      line-height: 1.65;
+      color: #cbd5e1;
+      white-space: pre-line;
+    }
+    .notes-hint {
+      margin-top: auto;
+      padding-top: 12px;
+      border-top: 1px solid #1e293b;
+      font-size: 11px;
+      color: #64748b;
+    }
+
+    /* Slide Overview Modal */
+    .overview-modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.85);
+      z-index: 50;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .overview-modal.open { display: flex; }
+    .overview-box {
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 14px;
+      max-width: 900px;
+      width: 100%;
+      max-height: 85vh;
+      overflow-y: auto;
+      padding: 20px;
+      color: #f8fafc;
+    }
+    .overview-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+      gap: 10px;
+      margin-top: 14px;
+    }
+    .overview-item {
+      text-align: left;
+      background: #1e293b;
+      border: 1px solid #334155;
+      color: #e2e8f0;
+      padding: 12px;
+      border-radius: 9px;
+      cursor: pointer;
+      font-size: 12px;
+      transition: border-color 0.15s ease;
+    }
+    .overview-item:hover, .overview-item.current {
+      border-color: #34d399;
+      background: #162336;
+    }
+    .overview-num {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: #34d399;
+      font-weight: 800;
+      margin-bottom: 3px;
+    }
+
+    /* Cover Layout */
+    .cover-wrap {
+      flex: 1;
+      padding: 48px 54px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      position: relative;
+      border-left: 8px solid var(--emerald);
+    }
+    .cover-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: #94a3b8;
+    }
+    .cover-badge {
+      display: inline-block;
+      padding: 5px 12px;
+      border-radius: 6px;
+      background: rgba(5, 150, 105, 0.16);
+      border: 1px solid rgba(52, 211, 153, 0.35);
+      color: #6ee7b7;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .cover-title {
+      font-size: 42px;
+      font-weight: 800;
+      line-height: 1.15;
+      letter-spacing: -0.025em;
+      color: #ffffff;
+      max-width: 900px;
+      margin-top: 14px;
+    }
+    .cover-title span { color: #34d399; }
+    .cover-desc {
+      font-size: 16px;
+      color: #cbd5e1;
+      max-width: 760px;
+      line-height: 1.55;
+      margin-top: 14px;
+    }
+    .cover-stats {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+      margin-top: 26px;
+    }
+    .cover-stat {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .cover-stat .val {
+      font-family: var(--font-mono);
+      font-size: 22px;
+      font-weight: 800;
+      color: #ffffff;
+    }
+    .cover-stat .lbl {
+      font-size: 11px;
+      color: #94a3b8;
+      margin-top: 3px;
+    }
+
+    /* Responsive fallback */
+    @media (max-width: 960px) {
+      .slide { aspect-ratio: auto; min-height: 620px; }
+      .slide-header, .slide-body, .slide-footer { padding-left: 20px; padding-right: 20px; }
+      .grid-2, .grid-3, .grid-4, .grid-5, .grid-2-1, .grid-1-2, .flow-row, .cover-stats {
+        grid-template-columns: 1fr;
+      }
+      .notes-pane { position: fixed; right: 0; top: 53px; bottom: 0; z-index: 40; width: 90vw; max-width: 360px; }
+    }
+
+    /* Print / Export PDF: 1 slide per landscape page */
+    @media print {
+      @page { size: A4 landscape; margin: 0; }
+      html, body { background: #ffffff; height: auto; }
+      .topbar, .progress-track, .notes-pane, .overview-modal { display: none !important; }
+      .deck-shell, .stage-wrap, .stage { display: block; height: auto; padding: 0; overflow: visible; background: #fff; }
+      .slide {
+        display: flex !important;
+        width: 297mm;
+        height: 210mm;
+        max-width: none;
+        aspect-ratio: auto;
+        border-radius: 0;
+        box-shadow: none;
+        page-break-after: always;
+        break-after: page;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="deck-shell">
+    <!-- Topbar -->
+    <header class="topbar">
+      <div class="topbar-brand">
+        <span class="brand-mark">GA</span>
+        <span>Gappy Assessment — Presentasi Platform Logistik &amp; K3 Enterprise</span>
+      </div>
+      <div class="topbar-controls">
+        <button class="btn" id="btnPrev" title="Slide sebelumnya (Panah Kiri)">← Sebelumnya</button>
+        <span class="slide-counter" id="slideCounter">01 / 14</span>
+        <button class="btn" id="btnNext" title="Slide berikutnya (Panah Kanan / Spasi)">Berikutnya →</button>
+        <button class="btn" id="btnOverview" title="Daftar semua slide (G)">Daftar Slide</button>
+        <button class="btn" id="btnNotes" title="Tampilkan panduan bicara presenter (N)">Catatan Bicara</button>
+        <button class="btn" id="btnPrint" title="Simpan ke PDF / Cetak (Ctrl+P)">Cetak / PDF</button>
+        <button class="btn" id="btnFull" title="Layar Penuh (F)">Fullscreen</button>
+      </div>
+    </header>
+    <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+
+    <!-- Main Stage + Speaker Notes -->
+    <div class="stage-wrap">
+      <main class="stage" id="stage">
+
+        <!-- SLIDE 1: COVER -->
+        <section class="slide cover active" data-title="Sampul & Ringkasan Proyek" data-notes="Selamat pagi/siang Bapak/Ibu. Hari ini saya akan mempresentasikan Gappy Assessment, platform digital terintegrasi yang telah berjalan live untuk penilaian kompetensi BIB, keselamatan kerja (K3), dan operasional logistik di PT. Daya Anugrah Mulya.
+
+Fokus utama presentasi ini adalah memperlihatkan bagaimana seluruh proses penilaian kompetensi, kepatuhan K3, dokumentasi audit ISO/SMK3, hingga kontrol insentif reward kini terhubung dalam satu sistem yang objektif dan dapat ditelusuri.">
+          <div class="cover-wrap">
+            <div class="cover-meta">
+              <span class="cover-badge">PT. DAYA ANUGRAH MULYA · ENTERPRISE LOGISTICS &amp; K3</span>
+              <span style="font-family: var(--font-mono);">PRODUCTION LIVE · WEB &amp; PWA</span>
+            </div>
+
+            <div>
+              <h1 class="cover-title">Gappy Assessment: Platform Penilaian <span>BIB</span>, Kepatuhan <span>K3</span> &amp; Operasional Gudang</h1>
+              <p class="cover-desc">
+                Sistem terpusat untuk evaluasi matriks kompetensi personel, pengawasan K3 lapangan, manajemen lisensi SIO &amp; APD, audit 5R, serta gamifikasi poin operasional dengan kontrol keamanan OTP server-side.
+              </p>
+
+              <div class="cover-stats">
+                <div class="cover-stat">
+                  <div class="val">54 Item</div>
+                  <div class="lbl">Matriks Kompetensi lintas 9 Profil Jabatan</div>
+                </div>
+                <div class="cover-stat">
+                  <div class="val">6 Role</div>
+                  <div class="lbl">Hak Akses RBAC (Worker s/d System Admin)</div>
+                </div>
+                <div class="cover-stat">
+                  <div class="val">6 Divisi</div>
+                  <div class="lbl">WFG · WRM · WSP · Timbangan · GA · Ekspedisi</div>
+                </div>
+                <div class="cover-stat">
+                  <div class="val">4 Standar</div>
+                  <div class="lbl">ISO 45001 · ISO 9001 · ISO 27001 · SMK3</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="cover-meta" style="border-top: 1px solid #1e293b; padding-top: 14px;">
+              <span>Teknologi: React 18 · TypeScript · Vite PWA · Supabase Cloud · Gemini AI</span>
+              <span>Navigasi: ← / → · Tekan [N] untuk Catatan Bicara · [F] Fullscreen</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- SLIDE 2: LATAR BELAKANG & SOLUSI -->
+        <section class="slide" data-title="Latar Belakang & Solusi" data-notes="Sebelum sistem ini dibangun, ada 4 masalah klasik di operasional gudang:
+1. Penilaian kompetensi masih di spreadsheet terpisah, sulit melacak tren bulan ke bulan atau melihat siapa yang perlu retraining.
+2. Catatan K3 seperti insiden, SIO operator forklift, distribusi APD, audit 5R, dan SP tersebar di berbagai file/kertas sehingga lambat saat dibutuhkan untuk audit ISO/SMK3.
+3. Program apresiasi poin sering memicu risiko liabilitas stok jika tidak dibedakan antara poin rutin bulanan dan poin prestasi.
+4. Tidak ada jejak audit terpusat untuk perubahan data penting.
+
+Gappy Assessment menyatukan seluruh kebutuhan itu dalam satu platform yang bisa dipakai langsung dari HP lapangan maupun PC manajemen.">
+          <div class="slide-header">
+            <div>
+              <div class="kicker">01 · Konteks Operasional</div>
+              <h2 class="slide-title">Masalah Lapangan yang Diselesaikan Platform Ini</h2>
+              <p class="slide-subtitle">Transformasi dari pencatatan manual terpisah menuju sistem operasional &amp; audit yang objektif dan terukur</p>
+            </div>
+            <span class="slide-tag">PROBLEM → SOLUTION</span>
+          </div>
+          <div class="slide-body">
+            <div class="grid-2">
+              <div class="card rose">
+                <div class="card-label" style="color: var(--rose);">Tantangan Sebelumnya (Manual &amp; Terpisah)</div>
+                <div class="card-title">Data Kompetensi, K3, dan SDM Tidak Saling Terhubung</div>
+                <ul class="clean rose" style="margin-top: 10px;">
+                  <li><strong>Penilaian kompetensi manual:</strong> Sulit membandingkan tren skor BIB antar bulan dan mendeteksi gap pelatihan secara cepat.</li>
+                  <li><strong>Bukti K3 &amp; ISO tercecer:</strong> Laporan insiden, CAPA, masa berlaku SIO MHE, distribusi APD, dan audit 5R berada di dokumen terpisah.</li>
+                  <li><strong>Kurang transparansi bagi staf:</strong> Pekerja tidak mengetahui alasan skor penilaiannya atau status kewajiban re-training SOP.</li>
+                  <li><strong>Risiko manipulasi &amp; liabilitas poin:</strong> Tidak ada pemisahan poin rutin vs prestasi serta tidak ada kunci audit saat koreksi data.</li>
+                </ul>
+              </div>
+              <div class="card emerald">
+                <div class="card-label" style="color: var(--emerald);">Solusi Gappy Assessment (Terintegrasi &amp; Live)</div>
+                <div class="card-title">Satu Platform Operasional, K3, SDM &amp; Pelaporan Eksekutif</div>
+                <ul class="clean" style="margin-top: 10px;">
+                  <li><strong>Audit Matriks &amp; Arsip Bulanan:</strong> 54 item matriks per jabatan, otomatis mencetak Kartu Rapor &amp; memicu tugas Re-Training bila kategori &lt; 75%.</li>
+                  <li><strong>Kepatuhan K3 End-to-End:</strong> Kanban Insiden/CAPA + cetak BAP PDF, Pelacak SIO OCR + QR ID Card, APD, Audit 5R, dan Sanksi SP yang terhubung ke skor Integrity.</li>
+                  <li><strong>Transparansi Penuh:</strong> Pekerja bisa melihat rumus live Skor BIB, grafik tren, riwayat rapor, dan buku kas poin langsung di HP.</li>
+                  <li><strong>Tata Kelola Ketat:</strong> Dual-Wallet Poin, backup otomatis, reset spesifik 11 item, dan mode backdate terkunci OTP email server-side.</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+          <div class="slide-footer">
+            <span>Gappy Assessment — PT. Daya Anugrah Mulya</span>
+            <span>Slide 2 / 14</span>
+          </div>
+        </section>
+
+        <!-- SLIDE 3: PETA EKOSISTEM & CAKUPAN -->
+        <section class="slide" data-title="Peta Ekosistem & Cakupan Sistem" data-notes="Slide ini menunjukkan keseluruhan peta modul Gappy Assessment. Sistem terbagi menjadi 4 pilar operasional yang saling terhubung:
+1. Pilar Penilaian & SDM (Matriks BIB, Arsip Bulanan, Gap Analysis, Re-Training, SP K3).
+2. Pilar Kepatuhan K3 & Fasilitas (Insiden & CAPA, Gemba Walk, SIO MHE, APD, Audit 5R).
+3. Pilar Aktivitas Harian & Budaya (Kuis Safety AI, Pre-Shift Checklist, SOP Micro-Deck, Shift Handover, Kaizen, Kudos).
+4. Pilar Reward, Analitik & Tata Kelola (Dual-Wallet, Marketplace FCFS, Laporan PDF Eksekutif, ISO/SMK3, OTP Data Maintenance).
+
+Seluruh 6 divisi gudang dan ekspedisi sudah tercakup sejak hari pertama.">
+          <div class="slide-header">
+            <div>
+              <div class="kicker">02 · Peta Ekosistem</div>
+              <h2 class="slide-title">4 Pilar Modul dalam Satu Platform Terpadu</h2>
+              <p class="slide-subtitle">Mencakup 6 divisi operasional: WFG, WRM, WSP, Jembatan Timbang, GA &amp; Fasilitas, dan Ekspedisi</p>
+            </div>
+            <span class="slide-tag">SCOPE OVERVIEW</span>
+          </div>
+          <div class="slide-body">
+            <div class="grid-2">
+              <div class="card white">
+                <div class="card-label" style="color: var(--emerald);">Pilar 1 · Kompetensi &amp; SDM (BIB)</div>
+                <div class="card-title">Evaluasi Objektif &amp; Pengembangan Personel</div>
+                <ul class="clean">
+                  <li>Audit Matriks Kompetensi 54 item (9 profil peran) + 4 Indikator Integritas</li>
+                  <li>Rekap Batch Bulanan seluruh manpower &amp; Kartu Rapor PDF A4</li>
+                  <li>Analisis Gap Kompetensi &amp; Auto-Assign Re-Training SOP (&lt; 75%)</li>
+                  <li>Protokol Mutasi Role (Clean Slate) &amp; Offboarding/Resign terstruktur</li>
+                </ul>
+              </div>
+              <div class="card white">
+                <div class="card-label" style="color: var(--amber);">Pilar 2 · K3 &amp; Fasilitas Gudang</div>
+                <div class="card-title">Zero Accident &amp; Kesiapan Audit Lapangan</div>
+                <ul class="clean amber">
+                  <li>Pelaporan Insiden K3, Kanban CAPA (5-Why) &amp; Cetak BAP Resmi PDF</li>
+                  <li>Safety Patrol (Gemba Walk) &amp; Audit Standar 5R/5S (Sync Cloud Realtime)</li>
+                  <li>Pelacak SIO &amp; Lisensi MHE (AI OCR Scan + QR Badge Scanner)</li>
+                  <li>Inventaris &amp; Siklus APD serta Pembinaan &amp; Surat Peringatan (SP) K3</li>
+                </ul>
+              </div>
+              <div class="card white">
+                <div class="card-label" style="color: var(--sky);">Pilar 3 · Kepatuhan Harian &amp; Kolaborasi</div>
+                <div class="card-title">Kebiasaan Kerja Aman di Lantai Gudang</div>
+                <ul class="clean sky">
+                  <li>Kuis Safety Harian berbasis Gappy AI (Gemini + Bank Soal Supabase)</li>
+                  <li>Pre-Shift Inspection Checklist &amp; Streak Kehadiran K3</li>
+                  <li>Pustaka SOP Micro-Deck (6 modul interaktif, TTS suara, offline cache)</li>
+                  <li>Shift Handover Kanban (wajib baca), Kotak Saran Kaizen &amp; Kudo Wall</li>
+                </ul>
+              </div>
+              <div class="card white">
+                <div class="card-label" style="color: var(--navy);">Pilar 4 · Insentif, Analitik &amp; Keamanan</div>
+                <div class="card-title">Kontrol Manajemen &amp; Integritas Data</div>
+                <ul class="clean">
+                  <li>Sistem Poin Dual-Wallet (Operasional Bulanan vs Prestasi Permanen)</li>
+                  <li>Reward Marketplace FCFS atomik, QR Voucher &amp; Bukti TTD Cloud/Drive</li>
+                  <li>Executive PDF Reports &amp; Pemetaan Kepatuhan ISO 45001/9001/27001/SMK3</li>
+                  <li>Konfigurasi Poin Dinamis, Reset Spesifik OTP &amp; Kunci Audit Backdate</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+          <div class="slide-footer">
+            <span>Gappy Assessment — PT. Daya Anugrah Mulya</span>
+            <span>Slide 3 / 14</span>
+          </div>
+        </section>
+
+        <!-- SLIDE 4: RBAC 6 ROLE -->
+        <section class="slide" data-title="Arsitektur Hak Akses (RBAC 6 Role)" data-notes="Keamanan operasional dijamin oleh pemisahan hak akses 6 peran melalui PermissionService. Setiap divisi hanya melihat konsol yang menjadi tanggung jawabnya:
+- Worker fokus pada aktivitas harian, rapor pribadi, SOP, dan penukaran reward.
+- Supervisor fokus pada tim operasional, audit matriks, handover, insiden, dan 5R.
+- HSE fokus penuh pada insiden K3/CAPA, Gemba Walk, dan legalitas SIO alat berat.
+- GA fokus pada stok APD, audit 5R fasilitas, dan serah-terima fisik reward.
+- HR fokus pada matriks kompetensi, re-training, kurikulum SOP, bank soal, dan sanksi disiplin.
+- System Admin memegang kendali master data, approval pengawas, konfigurasi dinamis, dan proteksi OTP.">
+          <div class="slide-header">
+            <div>
+              <div class="kicker">03 · Tata Kelola Akses</div>
+              <h2 class="slide-title">Role-Based Access Control (6 Peran Sistem)</h2>
+              <p class="slide-subtitle">Pemisahan kewenangan tegas antar fungsi operasional, K3, fasilitas, SDM, dan administrator</p>
+            </div>
+            <span class="slide-tag">RBAC MATRIX</span>
+          </div>
+          <div class="slide-body">
+            <div class="grid-3">
+              <div class="card emerald">
+                <div class="card-label" style="color: var(--emerald);">1 · Operational Employee</div>
+                <div class="card-title">Worker Dashboard</div>
+                <p class="card-text">Kuis Safety harian, Pre-Shift Checklist, Radar BIB &amp; Kartu Rapor pribadi, SOP Micro-Deck, Digital ID &amp; Upload SIO, Kaizen, Kudos, Insiden, dan Reward Marketplace.</p>
+              </div>
+              <div class="card white">
+                <div class="card-label" style="color: var(--sky);">2 · Operational Supervisor</div>
+                <div class="card-title">Supervisor Console</div>
+                <p class="card-text">Audit Matriks 54 item tim, Scan QR Badge SIO, Rekap Bulanan, Monitoring Re-Training, Kanban Insiden &amp; Gemba Walk, Approval Kaizen, APD, 5R, SP K3, Laporan PDF.</p>
+              </div>
+              <div class="card amber">
+                <div class="card-label" style="color: var(--amber);">3 · HSE / EHS Specialist</div>
+                <div class="card-title">HSE Command Center</div>
+                <p class="card-text">Validasi Insiden K3 &amp; CAPA 5-Why, cetak BAP resmi, Safety Patrol (Gemba Walk), verifikasi &amp; pembaruan SIO MHE Kemnaker, serta Laporan Kepatuhan K3.</p>
+              </div>
+              <div class="card sky">
+                <div class="card-label" style="color: var(--sky);">4 · General Affairs &amp; Facility</div>
+                <div class="card-title">GA Console</div>
+                <p class="card-text">Master inventaris &amp; stok APD, tiket klaim APD rusak, Audit 5R/5S sarana umum, serah-terima fisik voucher reward dengan TTD digital, dan laporan pengeluaran.</p>
+              </div>
+              <div class="card white">
+                <div class="card-label" style="color: var(--navy);">5 · HR &amp; Training Specialist</div>
+                <div class="card-title">HR &amp; Training Console</div>
+                <p class="card-text">Evaluasi Matriks BIB seluruh staf, Analisis Gap Tim, Rekap Tren Bulanan, Monitoring Re-Training, Kurikulum SOP &amp; Bank Soal Kuis, serta Tata Tertib/SP.</p>
+              </div>
+              <div class="card navy">
+                <div class="card-label">6 · System Administrator</div>
+                <div class="card-title">Full System Control</div>
+                <p class="card-text">Akses lintas semua konsol, Master Divisi/Role, Approval Pengawas baru, Konfigurasi Poin Dinamis, Kepatuhan ISO/SMK3, Data Maintenance OTP, &amp; Audit Backdate OTP.</p>
+              </div>
+            </div>
+          </div>
+          <div class="slide-footer">
+            <span>Akun Pengawas &amp; Spesialis baru otomatis berstatus pending_approval hingga disetujui Admin · Rate-limit login 5x/15 mnt</span>
+            <span>Slide 4 / 14</span>
+          </div>
+        </section>
+
+        <!-- SLIDE 5: RUMUS & ASAL SKOR BIB -->
+        <section class="slide" data-title="Metodologi & Asal Nilai Skor BIB" data-notes="Slide ini sangat penting untuk menjawab pertanyaan manajemen: 'Dari mana asal Skor BIB?'
+Jelaskan tegas bahwa BIB (skala 0-100) terpisah total dari Poin Reward (PTS):
+- Behavior (35%): 100% dari hasil Audit Matriks Kompetensi 54 item sesuai peran pekerja (skala lantai 60 sampai 100 setelah diaudit).
+- Integrity (30%): BUKAN dari matriks, melainkan rubrik 4 indikator universal skala 1-5 yang wajib diisi Pengawas, dikurangi otomatis oleh sanksi K3/SP yang sedang aktif (mulai -5 Coaching Verbal hingga -70 Skorsing).
+- Benchmark (35%): Berasal dari capaian Audit Matriks (100% matriks = 100) ditambah bonus +2.5 poin setiap menyelesaikan modul SOP Micro-Deck (maks 100).
+
+Tekankan juga: pekerja yang baru baca 1 SOP saja tidak dihitung 'Ter-audit Resmi' sehingga rata-rata BIB tim tetap murni dan akurat.">
+          <div class="slide-header">
+            <div>
+              <div class="kicker">04 · Metodologi Penilaian Utama</div>
+              <h2 class="slide-title">Asal &amp; Rumus Transparan Skor BIB (Skala 0 – 100)</h2>
+              <p class="slide-subtitle">Skor mutu kompetensi kerja resmi — terpisah sepenuhnya dari Poin Reward (PTS) harian</p>
+            </div>
+            <span class="slide-tag">B 35% · I 30% · Bn 35%</span>
+          </div>
+          <div class="slide-body">
+            <div class="formula-bar">
+              <div class="formula-expr">
+                Skor BIB = (<span class="em">35% × Behavior</span>) + (<span class="sk">30% × Integrity</span>) + (<span class="am">35% × Benchmark</span>)
+              </div>
+              <div style="font-size: 11.5px; color: #94a3b8;">
+                Predikat: <strong style="color:#34d399">A+ (90–100)</strong> · <strong style="color:#38bdf8">A (80–89.9)</strong> · <strong style="color:#fbbf24">B (70–79.9)</strong> · <strong style="color:#fb7185">C (&lt;70)</strong>
+              </div>
+            </div>
+
+            <div class="grid-3">
+              <div class="card emerald">
+                <div class="card-label" style="color: var(--emerald);">B · Behavior (Bobot 35%)</div>
+                <div class="card-title">100% dari Audit Matriks Kompetensi</div>
+                <ul class="clean" style="margin-top: 8px;">
+                  <li>Dihitung dari persentase capaian <strong>54 item</strong> standar pada <code>MATRIX KOMPETENSI.xlsx</code> sesuai peran.</li>
+                  <li>Rumus: <code>round(pct)</code> dengan rentang <strong>60 – 100</strong> setelah diaudit resmi.</li>
+                  <li>Menjadi syarat kriteria tunggal status <strong>Ter-audit Resmi</strong>.</li>
+                </ul>
+              </div>
+
+              <div class="card sky">
+                <div class="card-label" style="color: var(--sky);">I · Integrity (Bobot 30%)</div>
+                <div class="card-title">4 Indikator Universal − Sanksi Aktif</div>
+                <ul class="clean sky" style="margin-top: 8px;">
+                  <li>Wajib dinilai Pengawas (skala 1–5): <strong>Kejujuran Data</strong>, <strong>Disiplin Waktu</strong>, <strong>Patuh SOP Mandiri</strong>, <strong>Tanggung Jawab Shift</strong>.</li>
+                  <li>Skor rubrik: <code>(Total / 20) × 100</code>.</li>
+                  <li>Potongan otomatis SP aktif: Verbal <strong>-5</strong>, Remedial <strong>-10</strong>, SP1 <strong>-15</strong>, SP2 <strong>-30</strong>, SP3 <strong>-50</strong>, Skorsing <strong>-70</strong>.</li>
+                </ul>
+              </div>
+
+              <div class="card amber">
+                <div class="card-label" style="color: var(--amber);">Bn · Benchmark (Bobot 35%)</div>
+                <div class="card-title">Audit Matriks + Progres Modul SOP</div>
+                <ul class="clean amber" style="margin-top: 8px;">
+                  <li>Saat Audit Matriks: capaian <strong>100% = 100</strong>; di bawah 100% memakai <code>round(pct × 0.95 + 4)</code> (min 60).</li>
+                  <li>Di luar audit: menuntaskan 1 modul <strong>SOP Micro-Deck</strong> menambah <strong>+2.5</strong> (maks 100).</li>
+                  <li>Kuis harian, checklist, Kaizen, &amp; Kudos <strong>tidak</strong> mengubah Skor BIB.</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+          <div class="slide-footer">
+            <span>Seluruh pekerja dapat klik tombol "Rumus" di kartu Skor BIB untuk melihat perhitungan live miliknya</span>
+            <span>Slide 5 / 14</span>
+          </div>
+        </section>
+
+        <!-- SLIDE 6: ALUR AUDIT MATRIKS, RE-TRAINING & RAPOR BULANAN -->
+        <section class="slide" data-title="Siklus Audit Matriks, Re-Training & Rapor" data-notes="Slide ini menggambarkan alur kerja lengkap evaluasi kompetensi dari hulu ke hilir:
+1. Supervisor atau HR membuka Audit Matriks untuk 1 dari 9 profil jabatan; sistem menyaring item yang relevan otomatis dan menyimpan auto-draft lokal agar aman jika sinyal terputus.
+2. Begitu disimpan, sistem langsung mengecek kategori kompetensi yang nilainya di bawah 75% dan otomatis menerbitkan tugas Re-Training SOP wajib dengan tenggat 7 hari yang langsung muncul di HP pekerja.
+3. Setiap sesi audit terekam permanen di tabel arsip competency_audit_sessions, membentuk Rekap Batch Bulanan (pivot bulan-ke-bulan seluruh manpower lengkap dengan tren naik/turun dan ekspor CSV).
+4. Klik bulan atau titik tren mana saja langsung membuka Kartu Hasil Penilaian Interaktif yang bisa diunduh sebagai Rapor PDF A4.">
+          <div class="slide-header">
+            <div>
+              <div class="kicker">05 · Siklus Evaluasi SDM</div>
+              <h2 class="slide-title">Dari Audit Matriks 54 Item ke Re-Training &amp; Rapor Bulanan</h2>
+              <p class="slide-subtitle">Single source of truth yang sinkron 100% antara layar Pekerja, Supervisor, HR, dan Laporan Eksekutif</p>
+            </div>
+            <span class="slide-tag">END-TO-END AUDIT FLOW</span>
+          </div>
+          <div class="slide-body">
+            <div class="flow-row">
+              <div class="flow-step">
+                <div class="step-num">TAHAP 01</div>
+                <div class="card-title">Audit Matriks &amp; 4 Integritas</div>
+                <p class="card-text">Item otomatis disesuaikan dengan 9 peran jabatan (Admin WFG/WRM/WSP/Timbangan/Ekspedisi, PIC Area, Checker, Forklift, Reachtruck). Dilengkapi auto-save draft lokal.</p>
+              </div>
+              <div class="flow-step amber">
+                <div class="step-num">TAHAP 02</div>
+                <div class="card-title">Auto Re-Training (&lt; 75%)</div>
+                <p class="card-text">Kategori di bawah target 75% otomatis memicu tugas modul SOP K3 wajib (tenggat 7 hari), tampil real-time di HP pekerja &amp; dipantau di panel Monitoring Re-Training.</p>
+              </div>
+              <div class="flow-step sky">
+                <div class="step-num">TAHAP 03</div>
+                <div class="card-title">Rekap Batch Bulanan</div>
+                <p class="card-text">Snapshot sesi audit tersimpan permanen per bulan (<code>YYYY-MM</code>). Manajemen melihat tabel pivot manpower lintas bulan, delta tren, &amp; ekspor CSV batch.</p>
+              </div>
+              <div class="flow-step navy">
+                <div class="step-num">TAHAP 04</div>
+                <div class="card-title">Kartu Rapor &amp; PDF A4</div>
+                <p class="card-text">Klik sel bulan atau titik grafik tren untuk membuka Kartu Hasil Penilaian (3 pilar BIB, 4 indikator integritas, rincian kategori, catatan pengawas) &amp; unduh PDF A4.</p>
+              </div>
+            </div>
+
+            <div class="card white">
+              <div class="card-label">9 Profil Jabatan Tercakup dalam Master Matriks Kompetensi (54 Item · 15 Kategori)</div>
+              <div class="pill-row">
+                <span class="pill emerald">OPERATOR FORKLIFT</span>
+                <span class="pill emerald">OPERATOR REACHTRUCK</span>
+                <span class="pill sky">CHECKER (WFG / WRM / WSP)</span>
+                <span class="pill sky">PIC AREA</span>
+                <span class="pill">ADMIN WFG</span>
+                <span class="pill">ADMIN WRM</span>
+                <span class="pill">ADMIN WSP</span>
+                <span class="pill">ADMIN TIMBANGAN</span>
+                <span class="pill">ADMIN EKSPEDISI</span>
+              </div>
+            </div>
+          </div>
+          <div class="slide-footer">
+            <span>Protokol Mutasi Role (Clean Slate): saat pekerja pindah peran, skor lama diarsipkan dan skor aktif direset bersih</span>
+            <span>Slide 6 / 14</span>
+          </div>
+        </section>
+
+        <!-- SLIDE 7: AKTIVITAS HARIAN & AKADEMI SOP -->
+        <section class="slide" data-title="Operasional Harian & Akademi SOP Interaktif" data-notes="Di sisi lapangan, pekerja tidak hanya dinilai sekali sebulan, tetapi terlibat setiap hari lewat 4 aktivitas ringan:
+- Kuis Safety Harian yang digerakkan Gappy AI (Gemini) dengan fallback Bank Soal Supabase (hemat token AI 0 biaya bila soal sudah ada) dan Pre-Shift Checklist sebelum mulai shift (reset otomatis jam 00:00 WIB).
+- Pustaka SOP Micro-Deck: 6 modul inti gudang dengan 5 format presentasi termasuk simulator interaktif WMS & pemburu bahaya, suara narasi Bahasa Indonesia (TTS), anti-speedrun timer, mode offline, dan ekspor Poster A4 siap tempel di gudang.
+- Shift Handover Kanban dengan modal wajib baca (blocking acknowledgement) saat ganti shift agar tidak ada info operasional yang terlewat.
+- Kotak Saran Kaizen & Kudo Wall untuk budaya perbaikan berkelanjutan dan apresiasi rekan kerja.">
+          <div class="slide-header">
+            <div>
+              <div class="kicker">06 · Aktivitas Lapangan &amp; Pembelajaran</div>
+              <h2 class="slide-title">Ekosistem Harian Pekerja &amp; Pustaka SOP Micro-Deck</h2>
+              <p class="slide-subtitle">Membangun disiplin K3 harian, transfer shift tanpa miskomunikasi, dan pembelajaran SOP interaktif</p>
+            </div>
+            <span class="slide-tag">DAILY SHOPFLOOR OPS</span>
+          </div>
+          <div class="slide-body">
+            <div class="grid-3">
+              <div class="card white">
+                <div class="card-label" style="color: var(--emerald);">Rutinitas Awal Shift (WIB)</div>
+                <div class="card-title">Kuis Safety AI &amp; Pre-Shift Checklist</div>
+                <ul class="clean" style="margin-top: 8px;">
+                  <li><strong>Kuis Safety Harian:</strong> Soal K3 sesuai divisi &amp; peran (Gemini AI + Bank Soal Supabase fallback).</li>
+                  <li><strong>Pre-Shift Checklist:</strong> Verifikasi APD &amp; kesiapan alat sebelum operasi dimulai.</li>
+                  <li><strong>Streak Multiplier:</strong> Bonus poin 1.2× (7 hari), 1.5× (14 hari), 2.0× (30 hari).</li>
+                  <li>Reset harian terstandardisasi waktu <strong>WIB (Asia/Jakarta)</strong>.</li>
+                </ul>
+              </div>
+
+              <div class="card sky">
+                <div class="card-label" style="color: var(--sky);">Akademi SOP Interaktif (6 Modul Inti)</div>
+                <div class="card-title">SOP Micro-Deck &amp; Simulator K3</div>
+                <ul class="clean sky" style="margin-top: 8px;">
+                  <li>6 modul dasar: Forklift MHE, Stacking Palet, APAR PASS, Timbangan Inbound, 5S Loading Dock, Segel Kontainer.</li>
+                  <li>Mendukung <strong>Simulator Klik WMS</strong>, <strong>Hazard Hunt</strong>, TTS suara Indonesia, &amp; anti-speedrun.</li>
+                  <li><strong>Offline Cache</strong> + auto-sync saat online, serta cetak <strong>Poster SOP A4 PDF</strong>.</li>
+                </ul>
+              </div>
+
+              <div class="card amber">
+                <div class="card-label" style="color: var(--amber);">Kolaborasi &amp; Budaya Kerja</div>
+                <div class="card-title">Handover, Kaizen &amp; Kudos</div>
+                <ul class="clean amber" style="margin-top: 8px;">
+                  <li><strong>Shift Handover Kanban:</strong> Catatan lintas shift dengan <em>wajib konfirmasi baca</em> saat login.</li>
+                  <li><strong>Kotak Saran Kaizen:</strong> Usulan perbaikan dari pekerja ditinjau di papan Kanban 5 tahap berhadiah poin prestasi.</li>
+                  <li><strong>Kudo Wall:</strong> Apresiasi antar rekan kerja (Teamwork, Safety First, Inisiatif, Kerja Keras).</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+          <div class="slide-footer">
+            <span>Semua aktivitas tercatat otomatis di Pusat Riwayat &amp; Buku Kas Poin Pribadi pekerja</span>
+            <span>Slide 7 / 14</span>
+          </div>
+        </section>
+
+        <!-- SLIDE 8: DUAL-WALLET & REWARD MARKETPLACE -->
+        <section class="slide" data-title="Dual-Wallet Poin & Reward Marketplace" data-notes="Salah satu inovasi terpenting untuk manajemen biaya adalah arsitektur Dual-Wallet Poin:
+- Poin Operasional (dari kuis & checklist harian) memiliki siklus reset bulanan untuk mengendalikan liabilitas stok hadiah gudang.
+- Poin Prestasi (dari SOP, Kaizen disetujui, SIO, Audit 5R, Safety Patrol) bersifat permanen dan tidak hangus, sehingga kontribusi strategis pekerja tetap dihargai jangka panjang.
+
+Saat pekerja menukar hadiah di Reward Marketplace:
+- Transaksi dieksekusi secara atomik di database (FOR UPDATE lock) agar stok tidak pernah minus walau diklaim bersamaan (FCFS).
+- Sistem otomatis memotong Poin Operasional terlebih dahulu (FIFO expiry-priority) sebelum menyentuh Poin Prestasi.
+- Penyerahan barang fisik oleh GA dilengkapi scan QR Voucher dan tanda tangan digital penerima yang diarsipkan permanen ke Google Drive / Cloud.">
+          <div class="slide-header">
+            <div>
+              <div class="kicker">07 · Gamifikasi &amp; Kontrol Liabilitas</div>
+              <h2 class="slide-title">Arsitektur Dual-Wallet Poin &amp; Reward Marketplace FCFS</h2>
+              <p class="slide-subtitle">Mendorong partisipasi harian sekaligus menjaga anggaran &amp; stok hadiah gudang tetap terkendali</p>
+            </div>
+            <span class="slide-tag">FAIR-PLAY ECONOMICS</span>
+          </div>
+          <div class="slide-body">
+            <div class="grid-2">
+              <div class="card amber">
+                <div class="card-label" style="color: var(--amber);">Dompet 1 · Poin Operasional (Siklus Bulanan)</div>
+                <div class="card-title">Insentif Kepatuhan Harian</div>
+                <ul class="clean amber" style="margin-top: 8px;">
+                  <li><strong>Sumber:</strong> Kuis Safety Harian, Pre-Shift Checklist, &amp; Kudos.</li>
+                  <li><strong>Kontrol Liabilitas:</strong> Dapat direset per siklus bulanan melalui modal terproteksi <strong>OTP Email + Auto-Backup</strong>.</li>
+                  <li><strong>Prioritas Potong (FIFO):</strong> Saat menukar hadiah, saldo operasional selalu terpakai lebih dulu sebelum saldo prestasi.</li>
+                </ul>
+              </div>
+
+              <div class="card emerald">
+                <div class="card-label" style="color: var(--emerald);">Dompet 2 · Poin Prestasi (Permanen)</div>
+                <div class="card-title">Penghargaan Kontribusi Strategis</div>
+                <ul class="clean" style="margin-top: 8px;">
+                  <li><strong>Sumber:</strong> Modul SOP selesai, Ide Kaizen disetujui, Audit 5R, Registrasi SIO MHE, &amp; Temuan Safety Patrol.</li>
+                  <li><strong>Aman dari Reset Bulanan:</strong> Saldo prestasi &amp; pangkat Tier (<em>Novice → Pro → Elite → Legendary</em>) tidak hangus saat tutup bulan.</li>
+                  <li><strong>Fairness Guarantee:</strong> Jika voucher dibatalkan lintas bulan, refund dialihkan penuh ke Poin Prestasi.</li>
+                </ul>
+              </div>
+            </div>
+
+            <div class="card white">
+              <div class="card-label">Alur Penukaran &amp; Serah-Terima Reward Marketplace (Atomic &amp; Audit-Ready)</div>
+              <div class="grid-4" style="margin-top: 8px;">
+                <div><strong>1. Klaim FCFS Atomik</strong><br /><span class="card-text">Validasi minimal Tier, kuota bulanan, &amp; stok via database lock.</span></div>
+                <div><strong>2. QR Voucher Digital</strong><br /><span class="card-text">Kode unik <code>BIB-XXXX</code> berlaku 30 hari, status terlacak live.</span></div>
+                <div><strong>3. Scan &amp; TTD Digital</strong><br /><span class="card-text">GA scan QR, penerima membubuhkan tanda tangan di layar.</span></div>
+                <div><strong>4. Arsip Cloud / Drive</strong><br /><span class="card-text">Bukti PNG TTD tersimpan lintas perangkat di Google Drive &amp; Cloud.</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="slide-footer">
+            <span>Seluruh nominal poin &amp; batas tier diatur dinamis di System Config tanpa ubah kode program</span>
+            <span>Slide 8 / 14</span>
+          </div>
+        </section>
+
+        <!-- SLIDE 9: MODUL K3 TERPADU -->
+        <section class="slide" data-title="Manajemen K3 & Operasional Gudang" data-notes="Slide ini merangkum 6 modul K3 yang berjalan aktif untuk mendukung target Zero Accident:
+1. Insiden & CAPA: pelaporan cepat beserta foto terkompresi HD ke Google Drive, analisis 5-Why, PIC, target waktu, hingga cetak Berita Acara Pemeriksaan (BAP) resmi PDF.
+2. Safety Patrol (Gemba Walk): inspeksi cepat temuan bahaya di lapangan dengan papan status penyelesaian.
+3. Pelacak SIO & Lisensi MHE: operator bisa unggah sertifikat dengan AI OCR, pengawas tinggal scan QR ID Card digital untuk cek legalitas forklift/reach truck di lapangan, plus peringatan H-30 kedaluwarsa.
+4. Inventaris APD: melacak stok gudang, jadwal ganti berkala H-14, dan tiket klaim APD rusak.
+5. Audit 5R/5S Gudang: penilaian 5 pilar per zona dengan sinkronisasi Supabase Realtime lintas HP dan PC.
+6. Konseling & SP K3: menerbitkan SP resmi (PDF), memotong poin sesuai matriks pelanggaran, mewajibkan re-training SOP, dan otomatis memotong pilar Integrity BIB selama sanksi aktif.">
+          <div class="slide-header">
+            <div>
+              <div class="kicker">08 · Keselamatan &amp; Kesehatan Kerja (HSE &amp; GA)</div>
+              <h2 class="slide-title">6 Modul K3 Terintegrasi Menuju Zero Accident</h2>
+              <p class="slide-subtitle">Seluruh bukti foto, sertifikat, dan tanda tangan terkompresi otomatis &amp; tersimpan rapi di Google Drive</p>
+            </div>
+            <span class="slide-tag">HSE &amp; FACILITY SUITE</span>
+          </div>
+          <div class="slide-body">
+            <div class="grid-3">
+              <div class="card white">
+                <div class="card-label" style="color: var(--rose);">1 · Insiden K3 &amp; CAPA</div>
+                <div class="card-title">Kanban Investigasi + BAP PDF</div>
+                <p class="card-text">Pelaporan near-miss/cedera/kondisi tidak aman dengan kompresi foto, analisis akar masalah <strong>5-Why</strong>, penugasan PIC &amp; tenggat, foto sesudah perbaikan, dan cetak <strong>BAP PDF A4</strong> 3 penandatangan.</p>
+              </div>
+              <div class="card white">
+                <div class="card-label" style="color: var(--amber);">2 · Safety Patrol (Gemba)</div>
+                <div class="card-title">Inspeksi Preventif Lapangan</div>
+                <p class="card-text">Pencatatan temuan bahaya cepat saat patroli gudang, pelacakan status tindak lanjut di papan Kanban, dan pemberian poin prestasi saat temuan terselesaikan.</p>
+              </div>
+              <div class="card white">
+                <div class="card-label" style="color: var(--sky);">3 · SIO &amp; Lisensi MHE</div>
+                <div class="card-title">AI OCR + QR Digital ID Card</div>
+                <p class="card-text">Pemantauan SIO Forklift/Reach Truck/Kemnaker dengan peringatan kedaluwarsa <strong>H-30 hari</strong>, upload mandiri via AI Scan, serta <strong>Scan QR Badge</strong> lapangan untuk verifikasi instan.</p>
+              </div>
+              <div class="card white">
+                <div class="card-label" style="color: var(--emerald);">4 · Inventaris &amp; Siklus APD</div>
+                <div class="card-title">Kontrol Stok &amp; Klaim Rusak</div>
+                <p class="card-text">Manajemen master stok (Safety Shoes, Helm, Rompi, Sarung Tangan, Masker, Harness), distribusi ke staf, pengingat ganti <strong>H-14 hari</strong>, dan meja tiket klaim rusak/hilang.</p>
+              </div>
+              <div class="card white">
+                <div class="card-label" style="color: var(--emerald);">5 · Audit 5R / 5S Gudang</div>
+                <div class="card-title">Skoring 5 Pilar &amp; Cloud Sync</div>
+                <p class="card-text">Penilaian Ringkas, Rapi, Resik, Rawat, Rajin (0–100%) per zona gudang dengan foto bukti, predikat Gold/Silver/Bronze, reward PIC zona, &amp; sinkronisasi Realtime HP–PC.</p>
+              </div>
+              <div class="card rose">
+                <div class="card-label" style="color: var(--rose);">6 · Konseling &amp; SP K3</div>
+                <div class="card-title">Terhubung ke Integrity BIB</div>
+                <p class="card-text">Penerbitan Coaching Verbal, SP 1/2/3, Skorsing dengan nomor SK otomatis, cetak PDF resmi, wajib Re-Training SOP, dan otomatis memotong pilar <strong>Integrity BIB</strong> selama aktif.</p>
+              </div>
+            </div>
+          </div>
+          <div class="slide-footer">
+            <span>Struktur arsip bukti Google Drive terorganisir otomatis: [NIP] Nama / Kategori Modul</span>
+            <span>Slide 9 / 14</span>
+          </div>
+        </section>
+
+        <!-- SLIDE 10: ANALITIK, LAPORAN EKSEKUTIF & ISO/SMK3 -->
+        <section class="slide" data-title="Analitik, Executive Report & Kepatuhan ISO" data-notes="Bagi level manajemen dan auditor eksternal, platform ini langsung menghasilkan bukti siap audit tanpa perlu rekap manual berhari-hari:
+- Executive Analytics menampilkan rata-rata BIB per divisi, distribusi tier, tingkat penyelesaian kuis, dan Top Performer.
+- Executive Report Generator mencetak 5 jenis laporan PDF corporate resmi ber-kop perusahaan PT. Daya Anugrah Mulya (Matriks BIB, Insiden K3 & CAPA, Legalitas SIO, Inventaris APD, Anggaran Reward) lengkap dengan blok penandatangan sesuai kewenangan role, plus ekspor CSV.
+- Modul Kepatuhan ISO & SMK3 memetakan langsung setiap fitur aplikasi ke klausul 4 standar: ISO 45001:2018, ISO 9001:2015, ISO/IEC 27001:2022, dan SMK3 PP 50/2012.">
+          <div class="slide-header">
+            <div>
+              <div class="kicker">09 · Pelaporan Manajemen &amp; Kepatuhan</div>
+              <h2 class="slide-title">Analitik Eksekutif, Generator PDF &amp; Kesiapan Audit ISO/SMK3</h2>
+              <p class="slide-subtitle">Menyediakan bukti digital terdokumentasi untuk rapat manajemen dan audit sertifikasi eksternal</p>
+            </div>
+            <span class="slide-tag">AUDIT-READY REPORTING</span>
+          </div>
+          <div class="slide-body">
+            <div class="grid-2-1">
+              <div class="card white">
+                <div class="card-label">Pemetaan Kepatuhan 4 Standar Nasional &amp; Internasional</div>
+                <table class="data" style="margin-top: 6px;">
+                  <thead>
+                    <tr>
+                      <th>Standar</th>
+                      <th>Cakupan Bukti Digital di Platform</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td><strong>ISO 45001:2018</strong><br /><span style="font-size:10px;color:var(--ink-3)">Sistem K3</span></td>
+                      <td>Insiden &amp; CAPA (Kl. 10.2), Lisensi SIO MHE (Kl. 7.2), Pengendalian APD (Kl. 8.1.2), Pre-Shift (Kl. 8.1), Pembinaan SP K3 (Kl. 10.3).</td>
+                    </tr>
+                    <tr>
+                      <td><strong>ISO 9001:2015</strong><br /><span style="font-size:10px;color:var(--ink-3)">Sistem Mutu</span></td>
+                      <td>Repositori SOP Micro-Deck (Kl. 7.5), Evaluasi Matriks BIB &amp; Arsip Rapor Bulanan (Kl. 7.2), Kaizen &amp; Audit 5R.</td>
+                    </tr>
+                    <tr>
+                      <td><strong>ISO/IEC 27001:2022</strong><br /><span style="font-size:10px;color:var(--ink-3)">Keamanan Data</span></td>
+                      <td>RBAC 6 Role, Approval Pengawas, Rate-limit login, Activity Log, Backup Otomatis &amp; Verifikasi OTP Server-Side.</td>
+                    </tr>
+                    <tr>
+                      <td><strong>SMK3 PP 50/2012</strong><br /><span style="font-size:10px;color:var(--ink-3)">Regulasi RI</span></td>
+                      <td>BAP Insiden K3 resmi, kualifikasi operator alat berat, distribusi APD, dan rekam pelatihan K3 pekerja.</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div style="display:flex; flex-direction:column; gap:12px;">
+                <div class="card emerald">
+                  <div class="card-label" style="color: var(--emerald);">Executive PDF Report Generator</div>
+                  <div class="card-title">5 Laporan Resmi Siap Cetak</div>
+                  <ul class="clean" style="margin-top:6px;">
+                    <li>Matriks Kompetensi BIB</li>
+                    <li>K3 Zero Incident &amp; CAPA</li>
+                    <li>Legalitas SIO &amp; MHE</li>
+                    <li>Inventaris &amp; Distribusi APD</li>
+                    <li>Anggaran &amp; Penukaran Reward</li>
+                  </ul>
+                </div>
+                <div class="card sky">
+                  <div class="card-label" style="color: var(--sky);">Dashboard Analitik</div>
+                  <div class="card-title">Visibilitas Lintas Divisi</div>
+                  <p class="card-text">Grafik rata-rata BIB per divisi, distribusi Tier, Gap Analysis otomatis, dan ekspor CSV massal untuk HR/HSE.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="slide-footer">
+            <span>Penomoran dokumen resmi (BAP, SP, Audit 5R, SOP, Laporan) dapat dikonfigurasi dinamis di System Config</span>
+            <span>Slide 10 / 14</span>
+          </div>
+        </section>
+
+        <!-- SLIDE 11: TATA KELOLA KEAMANAN, RESET SPESIFIK & BACKDATE OTP -->
+        <section class="slide" data-title="Tata Kelola, Reset Spesifik & Kunci Backdate OTP" data-notes="Slide ini menjawab kekhawatiran paling umum dari manajemen IT & atasan: 'Bagaimana keamanan data live saat ada koreksi, tutup bulan, atau input susulan?'
+Ada 3 lapis pengaman server-side yang sudah aktif:
+1. Konfigurasi Dinamis Tanpa Hardcode: seluruh angka poin, penalti, frekuensi audit, tier, dan format nomor dokumen bisa diubah langsung oleh Admin tanpa deploy ulang.
+2. Data & Pemeliharaan (Backup, Reset Spesifik 11 Item, & Pulihkan): Admin bisa memilih tepat data apa yang direset — misalnya hanya Poin Operasional tanpa menyentuh Poin Prestasi/BIB, atau hanya Skor BIB tanpa menyentuh poin. Setiap eksekusi WAJIB OTP 6 digit ke email pemilik (berlaku 5 menit, sekali pakai) dan otomatis membuat backup sebelum menimpa data.
+3. Kunci Keamanan Audit Backdate: khusus System Administrator, default TERKUNCI di server database. Untuk menginput arsip penilaian bulan lampau, Admin wajib verifikasi OTP email dengan batas waktu auto-lock (1/4/24 jam), wajib mengisi alasan, dan sistem otomatis melindungi skor aktif pekerja agar tidak tertimpa jika sudah ada audit yang lebih baru.">
+          <div class="slide-header">
+            <div>
+              <div class="kicker">10 · Keamanan &amp; Kontrol Data Live</div>
+              <h2 class="slide-title">Kontrol Server-Side: Reset Spesifik OTP &amp; Audit Backdate</h2>
+              <p class="slide-subtitle">Perlindungan berlapis terhadap salah klik, perubahan tanpa otorisasi, dan keutuhan arsip historis</p>
+            </div>
+            <span class="slide-tag">SERVER-SIDE OTP SECURITY</span>
+          </div>
+          <div class="slide-body">
+            <div class="grid-3">
+              <div class="card white">
+                <div class="card-label" style="color: var(--navy);">1 · Dynamic Governance</div>
+                <div class="card-title">Konfigurasi Tanpa Hardcode</div>
+                <ul class="clean" style="margin-top: 8px;">
+                  <li>Atur nominal poin kuis, checklist, SOP, Kaizen, 5R, SIO, &amp; penalti SP secara live.</li>
+                  <li>Atur frekuensi audit supervisor, master kategori, ambang batas Tier, &amp; format nomor surat.</li>
+                  <li>API Key Gemini AI tersimpan aman di database (tidak terbuka di kode publik).</li>
+                </ul>
+              </div>
+
+              <div class="card rose">
+                <div class="card-label" style="color: var(--rose);">2 · Reset Nilai Spesifik (11 Item)</div>
+                <div class="card-title">Granular + Auto-Backup + OTP</div>
+                <ul class="clean rose" style="margin-top: 8px;">
+                  <li>Reset terpisah per item: <strong>Poin Operasional</strong>, <strong>Poin Prestasi</strong>, <strong>Tier</strong>, <strong>Streak</strong>, <strong>Skor BIB</strong>, <strong>Matriks</strong>, <strong>Arsip Rapor</strong>, <strong>Riwayat</strong>, <strong>Flag</strong>, <strong>Badge</strong>, <strong>SOP</strong>.</li>
+                  <li>Wajib ketik konfirmasi + <strong>OTP 6 digit via email</strong> (hash server, 5 mnt, sekali pakai).</li>
+                  <li><strong>Auto-backup</strong> dibuat otomatis sebelum eksekusi &amp; bisa dipulihkan selektif.</li>
+                </ul>
+              </div>
+
+              <div class="card amber">
+                <div class="card-label" style="color: var(--amber);">3 · Kunci Audit Backdate</div>
+                <div class="card-title">Khusus Superuser + Auto-Lock</div>
+                <ul class="clean amber" style="margin-top: 8px;">
+                  <li>Status default <strong>TERKUNCI</strong> di tabel RLS server (<code>admin_feature_locks</code>).</li>
+                  <li>Buka kunci wajib <strong>OTP email</strong> dengan timer auto-lock server <strong>1 / 4 / 24 jam</strong> + kunci manual 1 klik.</li>
+                  <li><strong>Proteksi Data Live:</strong> input tanggal lampau tidak menimpa skor terbaru pekerja &amp; ditandai badge <code>BACKDATE</code>.</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+          <div class="slide-footer">
+            <span>Seluruh aksi backup, reset, restore, buka/kunci backdate terekam permanen di Riwayat Pemeliharaan &amp; Activity Log</span>
+            <span>Slide 11 / 14</span>
+          </div>
+        </section>
+
+        <!-- SLIDE 12: ARSITEKTUR TEKNIS & PERFORMA -->
+        <section class="slide" data-title="Arsitektur Teknis & Ketahanan Sistem" data-notes="Dari sisi teknis, aplikasi ini dirancang untuk kondisi nyata operasional gudang — termasuk HP staf dengan spesifikasi beragam dan area gudang yang sinyalnya tidak selalu stabil:
+- Frontend memakai React 18, TypeScript strict, dan Vite 6 PWA (bisa di-install seperti aplikasi mobile tanpa Play Store).
+- Bundle dipecah secara granular (code-splitting + lazyWithRetry) sehingga halaman utama cepat dibuka dan tahan error pasca-deploy.
+- Backend berjalan di Supabase (PostgreSQL, Realtime Subscriptions, Stored Procedure Atomic untuk mencegah data bentrok, serta Edge Function Deno untuk pengiriman OTP via Resend).
+- Berkas foto/TTD dikompresi di browser dan dikirim ke Google Drive Gateway agar kapasitas database tetap hemat dan kencang.">
+          <div class="slide-header">
+            <div>
+              <div class="kicker">11 · Arsitektur &amp; Reliabilitas</div>
+              <h2 class="slide-title">Arsitektur Cloud-First, Ringan &amp; Tahan Gangguan Sinyal</h2>
+              <p class="slide-subtitle">Dirancang khusus untuk pemakaian simultan di PC kantor dan perangkat mobile di lantai gudang</p>
+            </div>
+            <span class="slide-tag">ENTERPRISE ARCHITECTURE</span>
+          </div>
+          <div class="slide-body">
+            <div class="grid-4">
+              <div class="card white">
+                <div class="card-label" style="color: var(--sky);">Frontend &amp; PWA</div>
+                <div class="card-title">React 18 + Vite 6 PWA</div>
+                <p class="card-text">TypeScript strict, installable di HP/PC, <code>lazyWithRetry</code> anti-crash pasca-update, pagination universal, dan indikator Online/Offline real-time.</p>
+              </div>
+              <div class="card white">
+                <div class="card-label" style="color: var(--emerald);">Database &amp; RPC</div>
+                <div class="card-title">Supabase PostgreSQL</div>
+                <p class="card-text">Realtime sync lintas perangkat, Atomic Stored Procedures (FCFS reward, reset, OTP), RLS ketat pada tabel keamanan, &amp; polling sinkronisasi 30 detik.</p>
+              </div>
+              <div class="card white">
+                <div class="card-label" style="color: var(--amber);">Serverless &amp; AI</div>
+                <div class="card-title">Edge Functions &amp; Gemini</div>
+                <p class="card-text">Supabase Edge Function (<code>send-maintenance-otp</code> + Resend) menjaga kode OTP tidak pernah menyentuh browser. Gemini AI untuk Kuis K3 &amp; OCR SIO + fallback DB.</p>
+              </div>
+              <div class="card white">
+                <div class="card-label" style="color: var(--navy);">Storage &amp; Offline</div>
+                <div class="card-title">Google Drive &amp; Cache</div>
+                <p class="card-text">Kompresi gambar otomatis sebelum unggah ke Google Drive Gateway, cache SOP offline + antrean sinkronisasi, serta auto-save draft audit matriks lokal.</p>
+              </div>
+            </div>
+
+            <div class="card navy" style="padding: 14px 20px;">
+              <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px;">
+                <div>
+                  <div class="card-label">Alur Data Terverifikasi</div>
+                  <div style="font-family: var(--font-mono); font-size: 12.5px; color: #e2e8f0;">
+                    HP / PC User (PWA) ──▶ Supabase Auth &amp; Atomic RPC ──▶ PostgreSQL + Realtime ──▶ PDF / CSV / Google Drive Archive
+                  </div>
+                </div>
+                <span class="pill emerald" style="background: rgba(5,150,105,0.2); color:#6ee7b7; border-color: rgba(52,211,153,0.4);">100% WIB Standardized</span>
+              </div>
+            </div>
+          </div>
+          <div class="slide-footer">
+            <span>Hosting frontend di Vercel · Database &amp; Edge Functions di Supabase · Arsip lampiran di Google Drive</span>
+            <span>Slide 12 / 14</span>
+          </div>
+        </section>
+
+        <!-- SLIDE 13: NILAI TAMBAH & DAMPAK MANAJEMEN -->
+        <section class="slide" data-title="Dampak & Nilai Tambah bagi Perusahaan" data-notes="Apa dampak langsung yang dirasakan manajemen dan tim operasional dengan adanya Gappy Assessment?
+1. Objektivitas SDM: keputusan pembinaan, promosi, dan pelatihan kini berbasis angka BIB historis yang transparan dan bisa diaudit per item matriks.
+2. Kecepatan Audit K3 & ISO: BAP insiden, status SIO aktif, distribusi APD, dan rekap kompetensi bisa dicetak PDF resmi dalam hitungan detik.
+3. Disiplin Biaya Reward: pemisahan Dual-Wallet mencegah penumpukan poin tak terkendali, sementara klaim FCFS + TTD digital menutup kebocoran stok hadiah.
+4. Skalabilitas Operasional: menambah divisi, jabatan, soal kuis, modul SOP, atau mengubah aturan poin cukup dari layar Administrator tanpa ketergantungan coding ulang.">
+          <div class="slide-header">
+            <div>
+              <div class="kicker">12 · Dampak Bisnis</div>
+              <h2 class="slide-title">Nilai Tambah Nyata bagi Manajemen &amp; Operasional</h2>
+              <p class="slide-subtitle">Manfaat terukur untuk pimpinan divisi, tim K3/HR/GA, dan seluruh karyawan lapangan</p>
+            </div>
+            <span class="slide-tag">BUSINESS VALUE</span>
+          </div>
+          <div class="slide-body">
+            <div class="grid-2">
+              <div class="card emerald">
+                <div class="card-label" style="color: var(--emerald);">Bagi Manajemen &amp; HR</div>
+                <div class="card-title">Keputusan SDM Berbasis Data Historis</div>
+                <ul class="clean" style="margin-top:8px;">
+                  <li>Pemetaan kekuatan &amp; kelemahan tim per kategori kompetensi dalam 1 layar (Gap Analysis &amp; Rekap Batch Bulanan).</li>
+                  <li>Program re-training otomatis terarah tepat pada staf &amp; materi yang nilainya &lt; 75%.</li>
+                  <li>Jejak karir &amp; evaluasi adil saat mutasi antar divisi maupun evaluasi berkala.</li>
+                </ul>
+              </div>
+              <div class="card sky">
+                <div class="card-label" style="color: var(--sky);">Bagi Tim HSE &amp; GA</div>
+                <div class="card-title">Kesiapan Audit ISO/SMK3 &amp; Kontrol Aset</div>
+                <ul class="clean sky" style="margin-top:8px;">
+                  <li>BAP Insiden K3, status legalitas SIO MHE, distribusi APD, dan rekap 5R siap cetak PDF kapan saja.</li>
+                  <li>Peringatan dini H-30 SIO dan H-14 APD mencegah pelanggaran operasional sebelum terjadi.</li>
+                  <li>Serah-terima reward terverifikasi QR &amp; TTD digital yang tersimpan permanen di cloud.</li>
+                </ul>
+              </div>
+              <div class="card amber">
+                <div class="card-label" style="color: var(--amber);">Bagi Supervisor Lapangan</div>
+                <div class="card-title">Pengawasan Cepat &amp; Minim Administrasi</div>
+                <ul class="clean amber" style="margin-top:8px;">
+                  <li>Scan QR ID Card pekerja langsung melihat legalitas SIO &amp; membuka form Audit Matriks.</li>
+                  <li>Shift Handover terstruktur mencegah miskomunikasi antar shift pagi/sore/malam.</li>
+                  <li>Auto-save draft menjaga proses penilaian aman di lapangan meski koneksi tidak stabil.</li>
+                </ul>
+              </div>
+              <div class="card white">
+                <div class="card-label">Bagi Pekerja Operasional</div>
+                <div class="card-title">Transparan, Adil &amp; Memotivasi</div>
+                <ul class="clean" style="margin-top:8px;">
+                  <li>Melihat sendiri rincian rumus Skor BIB, tren nilai, kartu rapor, dan riwayat mutasi poin.</li>
+                  <li>Belajar SOP lebih mudah dengan modul visual interaktif &amp; narasi suara di HP.</li>
+                  <li>Kontribusi keselamatan &amp; ide Kaizen mendapat apresiasi nyata yang adil.</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+          <div class="slide-footer">
+            <span>Platform telah berjalan live dan terus dikembangkan dengan prinsip 100% aman terhadap data operasional</span>
+            <span>Slide 13 / 14</span>
+          </div>
+        </section>
+
+        <!-- SLIDE 14: PENUTUP & Q&A -->
+        <section class="slide cover" data-title="Penutup & Sesi Tanya Jawab" data-notes="Sebagai penutup, ada 3 hal utama dari Gappy Assessment:
+1. Terpadu: menyatukan Kompetensi BIB, K3, SOP, APD, SIO, 5R, Handover, Kaizen, dan Reward dalam satu ekosistem.
+2. Objektif & Transparan: rumus BIB 35/30/35 jelas sumbernya, dilengkapi arsip rapor bulanan PDF dan pemisahan tegas dari Poin Reward.
+3. Aman untuk Live: seluruh operasi sensitif (reset nilai spesifik, reset bulanan, dan audit backdate) dikunci OTP email server-side dengan backup otomatis.
+
+ANTISIPASI TANYA JAWAB ATASAN:
+- Q: Apakah Behavior & Benchmark 100% dari Matriks?
+  A: Ya, Behavior 100% dari Matriks (floor 60–100); Benchmark berasal dari Matriks + bonus +2.5 per modul SOP K3 (maks 100). Integrity murni dari 4 Indikator Universal minus penalti SP K3 aktif.
+- Q: Bagaimana jika lupa input penilaian bulan lalu?
+  A: Khusus System Admin bisa membuka Mode Audit Backdate dengan OTP email + timer auto-lock (1/4/24 jam); arsip masuk ke bulan lampau tanpa menimpa skor terbaru saat ini.
+- Q: Bagaimana jika ada salah reset nilai?
+  A: Setiap reset wajib OTP, bisa memilih spesifik per item (11 pilihan), dan selalu membuat Auto-Backup tepat sebelum eksekusi sehingga bisa dipulihkan kembali.">
+          <div class="cover-wrap">
+            <div class="cover-meta">
+              <span class="cover-badge">KESIMPULAN &amp; DISKUSI</span>
+              <span style="font-family: var(--font-mono);">PT. DAYA ANUGRAH MULYA</span>
+            </div>
+
+            <div>
+              <h2 class="cover-title" style="font-size: 38px;">Terima Kasih — <span>Sesi Demo &amp; Tanya Jawab</span></h2>
+              <p class="cover-desc">
+                Gappy Assessment siap menjadi standar digital penilaian kompetensi BIB, kepatuhan K3, dan kendali operasional logistik perusahaan.
+              </p>
+
+              <div class="grid-3" style="margin-top: 28px;">
+                <div class="cover-stat">
+                  <div class="val" style="font-size:17px; color:#34d399;">01 · Satu Ekosistem</div>
+                  <div class="lbl" style="margin-top:6px; font-size:12px; color:#cbd5e1;">Menyatukan Audit BIB, K3, SOP, SIO, APD, 5R, Handover, Kaizen, &amp; Reward lintas 6 divisi.</div>
+                </div>
+                <div class="cover-stat">
+                  <div class="val" style="font-size:17px; color:#38bdf8;">02 · Transparan &amp; Audit-Ready</div>
+                  <div class="lbl" style="margin-top:6px; font-size:12px; color:#cbd5e1;">Rumus BIB 35/30/35 terbuka, rapor bulanan PDF A4, dan bukti digital ISO 45001/9001/27001/SMK3.</div>
+                </div>
+                <div class="cover-stat">
+                  <div class="val" style="font-size:17px; color:#fbbf24;">03 · Aman di Production</div>
+                  <div class="lbl" style="margin-top:6px; font-size:12px; color:#cbd5e1;">Dual-Wallet Poin, Reset Spesifik 11 item, Auto-Backup, &amp; Kunci Audit Backdate ber-OTP server-side.</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="cover-meta" style="border-top: 1px solid #1e293b; padding-top: 14px;">
+              <span>Live URL: https://assesment-bib.vercel.app</span>
+              <span>Tekan [N] untuk melihat contekan jawaban Q&amp;A manajemen</span>
+            </div>
+          </div>
+        </section>
+
+      </main>
+
+      <!-- Speaker Notes Sidebar -->
+      <aside class="notes-pane" id="notesPane" aria-label="Catatan Bicara Presenter">
+        <div class="notes-title">Catatan Bicara Presenter</div>
+        <div class="notes-content" id="notesContent"></div>
+        <div class="notes-hint">
+          Pintasan Keyboard:<br />
+          <strong>← / → / Spasi</strong> : Pindah slide<br />
+          <strong>N</strong> : Buka/tutup Catatan Bicara<br />
+          <strong>G</strong> : Daftar semua slide<br />
+          <strong>F</strong> : Layar penuh (Fullscreen)<br />
+          <strong>Ctrl + P</strong> : Simpan ke PDF (A4 Landscape)
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- Slide Overview Modal -->
+  <div class="overview-modal" id="overviewModal" role="dialog" aria-modal="true" aria-label="Daftar Slide">
+    <div class="overview-box">
+      <div style="display:flex; align-items:center; justify-content:space-between;">
+        <strong style="font-size:15px;">Daftar Slide Presentasi (14 Slide)</strong>
+        <button class="btn" id="btnCloseOverview">Tutup (Esc)</button>
+      </div>
+      <div class="overview-grid" id="overviewGrid"></div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const slides = Array.from(document.querySelectorAll('.slide'));
+      const total = slides.length;
+      let idx = 0;
+
+      const btnPrev = document.getElementById('btnPrev');
+      const btnNext = document.getElementById('btnNext');
+      const btnNotes = document.getElementById('btnNotes');
+      const btnOverview = document.getElementById('btnOverview');
+      const btnCloseOverview = document.getElementById('btnCloseOverview');
+      const btnPrint = document.getElementById('btnPrint');
+      const btnFull = document.getElementById('btnFull');
+      const counter = document.getElementById('slideCounter');
+      const progressFill = document.getElementById('progressFill');
+      const notesPane = document.getElementById('notesPane');
+      const notesContent = document.getElementById('notesContent');
+      const overviewModal = document.getElementById('overviewModal');
+      const overviewGrid = document.getElementById('overviewGrid');
+
+      function pad(n) { return String(n).padStart(2, '0'); }
+
+      function renderOverview() {
+        overviewGrid.innerHTML = '';
+        slides.forEach((s, i) => {
+          const item = document.createElement('button');
+          item.className = 'overview-item' + (i === idx ? ' current' : '');
+          item.innerHTML = `<div class="overview-num">SLIDE ${pad(i + 1)}</div><div>${s.dataset.title || 'Slide ' + (i + 1)}</div>`;
+          item.addEventListener('click', () => {
+            goTo(i);
+            overviewModal.classList.remove('open');
+          });
+          overviewGrid.appendChild(item);
+        });
+      }
+
+      function goTo(target) {
+        idx = Math.max(0, Math.min(total - 1, target));
+        slides.forEach((s, i) => s.classList.toggle('active', i === idx));
+        counter.textContent = `${pad(idx + 1)} / ${pad(total)}`;
+        progressFill.style.width = `${((idx + 1) / total) * 100}%`;
+        btnPrev.disabled = idx === 0;
+        btnNext.disabled = idx === total - 1;
+        notesContent.textContent = slides[idx].dataset.notes || 'Tidak ada catatan untuk slide ini.';
+        if (overviewModal.classList.contains('open')) renderOverview();
+      }
+
+      btnPrev.addEventListener('click', () => goTo(idx - 1));
+      btnNext.addEventListener('click', () => goTo(idx + 1));
+
+      btnNotes.addEventListener('click', () => {
+        const isOpen = notesPane.classList.toggle('open');
+        btnNotes.classList.toggle('active', isOpen);
+      });
+
+      btnOverview.addEventListener('click', () => {
+        renderOverview();
+        overviewModal.classList.add('open');
+      });
+
+      btnCloseOverview.addEventListener('click', () => overviewModal.classList.remove('open'));
+      overviewModal.addEventListener('click', (e) => {
+        if (e.target === overviewModal) overviewModal.classList.remove('open');
+      });
+
+      btnPrint.addEventListener('click', () => window.print());
+
+      btnFull.addEventListener('click', () => {
+        if (!document.fullscreenElement) {
+          document.documentElement.requestFullscreen?.().catch(() => {});
+        } else {
+          document.exitFullscreen?.().catch(() => {});
+        }
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          overviewModal.classList.remove('open');
+          return;
+        }
+        if (overviewModal.classList.contains('open')) return;
+        if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') {
+          e.preventDefault();
+          goTo(idx + 1);
+        } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+          e.preventDefault();
+          goTo(idx - 1);
+        } else if (e.key === 'Home') {
+          goTo(0);
+        } else if (e.key === 'End') {
+          goTo(total - 1);
+        } else if (e.key === 'n' || e.key === 'N') {
+          btnNotes.click();
+        } else if (e.key === 'g' || e.key === 'G') {
+          btnOverview.click();
+        } else if (e.key === 'f' || e.key === 'F') {
+          btnFull.click();
+        }
+      });
+
+      goTo(0);
+    })();
+  </script>
+</body>
+</html>
