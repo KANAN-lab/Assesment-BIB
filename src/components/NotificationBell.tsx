@@ -30,7 +30,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
   const [isOpen, setIsOpen] = useState(false);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
-  const [filterType, setFilterType] = useState<'all' | 'unread' | 'license' | 'incident' | 'system'>('all');
+  const [filterType, setFilterType] = useState<'all' | 'unread' | 'audit' | 'license' | 'incident' | 'system'>('all');
   const ref = useRef<HTMLDivElement>(null);
 
   const reloadNotifications = () => {
@@ -41,7 +41,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
 
   useEffect(() => {
     reloadNotifications();
-    NotificationEngine.syncFromRemote().then(() => reloadNotifications());
+    NotificationEngine.syncFromRemote(currentUserId, currentRole, currentEmployeeId).then(() => reloadNotifications());
 
     const handleEvent = () => reloadNotifications();
     window.addEventListener('gappy_notification_received', handleEvent);
@@ -69,13 +69,14 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
 
   useEffect(() => {
     if (isOpen) {
-      NotificationEngine.syncFromRemote().then(() => reloadNotifications());
+      NotificationEngine.syncFromRemote(currentUserId, currentRole, currentEmployeeId).then(() => reloadNotifications());
     }
-  }, [isOpen]);
+  }, [isOpen, currentUserId, currentRole, currentEmployeeId]);
 
   const filteredNotifications = useMemo(() => {
     return notifications.filter((n) => {
       if (filterType === 'unread') return !n.isRead;
+      if (filterType === 'audit') return n.type === 'audit';
       if (filterType === 'license') return n.type === 'license';
       if (filterType === 'incident') return n.type === 'incident';
       if (filterType === 'system') return n.type === 'system';
@@ -89,13 +90,13 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
   };
 
   const handleMarkSingleRead = (id: string) => {
-    NotificationEngine.markAsRead(id);
+    NotificationEngine.markAsRead(id, currentUserId, currentRole, currentEmployeeId);
     reloadNotifications();
   };
 
   const handleDeleteNotification = (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
-    NotificationEngine.deleteNotification(id);
+    NotificationEngine.deleteNotification(id, currentUserId, currentRole, currentEmployeeId);
     reloadNotifications();
   };
 
@@ -202,6 +203,16 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
               }`}
             >
               Belum Dibaca ({unreadCount})
+            </button>
+            <button
+              onClick={() => setFilterType('audit')}
+              className={`px-2.5 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap transition ${
+                filterType === 'audit'
+                  ? 'bg-blue-500/20 text-blue-300 border border-blue-500/30'
+                  : 'text-zinc-500 hover:text-zinc-300'
+              }`}
+            >
+              Audit/Training
             </button>
             <button
               onClick={() => setFilterType('license')}

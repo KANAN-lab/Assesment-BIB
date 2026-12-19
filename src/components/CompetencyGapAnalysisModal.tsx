@@ -20,7 +20,7 @@ import { WorkerProfile } from '../types/assessment';
 import { matrixEngine } from '../domain/CompetencyMatrixEngine';
 import { RoleEntity } from '../domain/RoleEntity';
 import { WorkerEntity } from '../domain/WorkerEntity';
-import { TrainingAssignmentService, TrainingAssignmentResult } from '../domain/TrainingAssignmentService';
+import { TrainingAssignmentService, TrainingAssignmentResult, CATEGORY_SOP_MAP } from '../domain/TrainingAssignmentService';
 import { SwalService } from '../domain/SwalService';
 
 interface CompetencyGapAnalysisModalProps {
@@ -36,6 +36,7 @@ export const CompetencyGapAnalysisModal: React.FC<CompetencyGapAnalysisModalProp
 }) => {
   const [selectedDiv, setSelectedDiv] = useState<string>('Semua');
   const [selectedCatForAssignment, setSelectedCatForAssignment] = useState<string | null>(null);
+  const [selectedWorkerIds, setSelectedWorkerIds] = useState<Set<string>>(new Set());
   const [isAssigning, setIsAssigning] = useState(false);
   const [assignmentResult, setAssignmentResult] = useState<TrainingAssignmentResult | null>(null);
 
@@ -87,6 +88,85 @@ export const CompetencyGapAnalysisModal: React.FC<CompetencyGapAnalysisModalProp
     [filteredWorkers]
   );
 
+  // Hitung skor per kategori untuk tiap pekerja agar Re-Training hanya menyasar personel yang relevan (< 75%)
+  const workerCategoryBreakdown = useMemo(() => {
+    const map: Record<string, Array<{ worker: WorkerProfile; percentage: number; hasGap: boolean }>> = {};
+    for (const w of filteredWorkers) {
+      const isAudited = WorkerEntity.isOfficiallyAudited(w);
+      const summaries = matrixEngine.calculateCategorySummaries(
+        w.role,
+        w.competencyAuditScores || {},
+        w.bibScores.totalScore
+      );
+      for (const s of summaries) {
+        if (s.maxScore <= 0) continue;
+        if (!map[s.category]) map[s.category] = [];
+        map[s.category].push({
+          worker: w,
+          percentage: s.percentage,
+          hasGap: isAudited && s.percentage < 75,
+        });
+      }
+    }
+    Object.keys(map).forEach((cat) => {
+      map[cat].sort((a, b) => a.percentage - b.percentage);
+    });
+    return map;
+  }, [filteredWorkers]);
+
+  const activeAssignedWorkerIdsForSelectedCat = useMemo(() => {
+    if (!selectedCatForAssignment) return new Set<string>();
+    const targetCode = CATEGORY_SOP_MAP[selectedCatForAssignment.trim().toUpperCase()];
+    const active = TrainingAssignmentService.getAssignments().filter((a) => !a.isCompleted);
+    return new Set(
+      active
+        .filter((a) =>
+          targetCode
+            ? a.moduleCode.toUpperCase() === targetCode
+            : a.category.toLowerCase() === selectedCatForAssignment.toLowerCase()
+        )
+        .map((a) => a.workerId)
+    );
+  }, [selectedCatForAssignment, assignmentResult]);
+
+  const candidateWorkersForSelectedCat = useMemo(() => {
+    if (!selectedCatForAssignment) return [];
+    const entries = workerCategoryBreakdown[selectedCatForAssignment] || [];
+    if (entries.length > 0) return entries;
+    return filteredWorkers.map((w) => ({ worker: w, percentage: 0, hasGap: true }));
+  }, [selectedCatForAssignment, workerCategoryBreakdown, filteredWorkers]);
+
+  const openAssignmentModal = (category: string) => {
+    setSelectedCatForAssignment(category);
+    const entries = workerCategoryBreakdown[category] || [];
+    const targetCode = CATEGORY_SOP_MAP[category.trim().toUpperCase()];
+    const activeSet = new Set(
+      TrainingAssignmentService.getAssignments()
+        .filter(
+          (a) =>
+            !a.isCompleted &&
+            (targetCode
+              ? a.moduleCode.toUpperCase() === targetCode
+              : a.category.toLowerCase() === category.toLowerCase())
+        )
+        .map((a) => a.workerId)
+    );
+    // Default centang HANYA personel yang benar-benar punya gap < 75% & belum memiliki tugas aktif
+    const gapEligible = entries
+      .filter((e) => e.hasGap && !activeSet.has(e.worker.id))
+      .map((e) => e.worker.id);
+    setSelectedWorkerIds(new Set(gapEligible));
+  };
+
+  const toggleWorkerSelection = (workerId: string) => {
+    setSelectedWorkerIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(workerId)) next.delete(workerId);
+      else next.add(workerId);
+      return next;
+    });
+  };
+
   // Aggregate Category Gap Data across audited workers
   const gapData = useMemo(() => {
     const catScores: Record<string, { auditedSum: number; maxSum: number; count: number }> = {};
@@ -112,6 +192,7 @@ export const CompetencyGapAnalysisModal: React.FC<CompetencyGapAnalysisModalProp
       const targetPct = 100;
       const actualPct = val.maxSum > 0 ? Math.round((val.auditedSum / val.maxSum) * 100) : 0;
       const gapPct = Math.max(0, targetPct - actualPct);
+      const gapWorkerCount = (workerCategoryBreakdown[cat] || []).filter((e) => e.hasGap).length;
 
       return {
         category: cat,
@@ -121,16 +202,18 @@ export const CompetencyGapAnalysisModal: React.FC<CompetencyGapAnalysisModalProp
         auditedSum: Math.round(val.auditedSum * 10) / 10,
         maxSum: val.maxSum,
         itemCount: val.count,
-        needTraining: gapPct >= 25,
+        gapWorkerCount,
+        needTraining: gapPct >= 25 || gapWorkerCount > 0,
       };
     }).sort((a, b) => b.gapPct - a.gapPct);
-  }, [auditedFilteredWorkers]);
+  }, [auditedFilteredWorkers, workerCategoryBreakdown]);
 
   React.useEffect(() => {
     if (isOpen) {
       document.body.style.overflow = 'hidden';
       setAssignmentResult(null);
       setSelectedCatForAssignment(null);
+      setSelectedWorkerIds(new Set());
     } else {
       document.body.style.overflow = 'unset';
     }
@@ -140,17 +223,21 @@ export const CompetencyGapAnalysisModal: React.FC<CompetencyGapAnalysisModalProp
   }, [isOpen]);
 
   const handleConfirmAssignment = async () => {
-    if (!selectedCatForAssignment || filteredWorkers.length === 0) return;
+    if (!selectedCatForAssignment || selectedWorkerIds.size === 0) return;
+    const chosenWorkers = filteredWorkers.filter((w) => selectedWorkerIds.has(w.id));
+    if (chosenWorkers.length === 0) return;
+
     setIsAssigning(true);
     try {
       const result = await TrainingAssignmentService.assignGapTraining({
         category: selectedCatForAssignment,
         division: selectedDiv,
-        targetWorkers: filteredWorkers,
+        targetWorkers: chosenWorkers,
         assignedBy: 'Supervisor Logistik & HSE',
       });
       setAssignmentResult(result);
       setSelectedCatForAssignment(null);
+      setSelectedWorkerIds(new Set());
     } catch (err: any) {
       SwalService.error('Gagal Menugaskan Training', err.message || 'Gagal menugaskan training.');
     } finally {
@@ -219,10 +306,13 @@ export const CompetencyGapAnalysisModal: React.FC<CompetencyGapAnalysisModalProp
                   Berhasil Menugaskan Re-Training K3!
                 </div>
                 <p className="mt-0.5 text-zinc-300">
-                  Modul <strong>{assignmentResult.moduleTitle}</strong> ({assignmentResult.moduleCode}) telah ditugaskan kepada <strong>{assignmentResult.assignedCount} personel</strong> di Divisi {selectedDiv}.
+                  Modul <strong>{assignmentResult.moduleTitle}</strong> ({assignmentResult.moduleCode}) telah ditugaskan khusus kepada <strong>{assignmentResult.assignedCount} personel terpilih</strong> di Divisi {selectedDiv}
+                  {assignmentResult.skippedCount && assignmentResult.skippedCount > 0
+                    ? ` (${assignmentResult.skippedCount} personel dilewati karena sudah memiliki tugas aktif)`
+                    : ''}.
                 </p>
                 <div className="mt-1 text-[11px] text-emerald-400 font-mono">
-                  Batas Waktu Penyelesaian: {assignmentResult.deadlineDate} · Notifikasi telah dikirimkan ke dashboard pekerja.
+                  Batas Waktu Penyelesaian: {assignmentResult.deadlineDate} · Notifikasi dikirim hanya ke akun penerima terpilih.
                 </div>
               </div>
               <button
@@ -324,11 +414,13 @@ export const CompetencyGapAnalysisModal: React.FC<CompetencyGapAnalysisModalProp
                   {item.needTraining && (
                     <button
                       type="button"
-                      onClick={() => setSelectedCatForAssignment(item.category)}
+                      onClick={() => openAssignmentModal(item.category)}
                       className="mt-3 w-full py-2 px-3 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 shadow-sm"
                     >
                       <Zap className="w-3.5 h-3.5 text-amber-400" />
-                      <span>Tugaskan Re-Training ({filteredWorkers.length} Personel)</span>
+                      <span>
+                        Pilih &amp; Tugaskan Re-Training ({item.gapWorkerCount > 0 ? `${item.gapWorkerCount} Gap <75%` : `${filteredWorkers.length} Personel`})
+                      </span>
                     </button>
                   )}
                 </div>
@@ -337,39 +429,126 @@ export const CompetencyGapAnalysisModal: React.FC<CompetencyGapAnalysisModalProp
           </div>
         </div>
 
-        {/* Confirmation Modal Overlay */}
+        {/* Confirmation Modal Overlay dengan Pemilih Personel Spesifik (Anti-Spam) */}
         {selectedCatForAssignment && (
-          <div className="absolute inset-0 bg-black/80 backdrop-blur-sm p-6 flex items-center justify-center z-50 animate-fade-in">
-            <div className="bg-zinc-900 border border-zinc-700 rounded-2xl p-6 max-w-md w-full space-y-4 shadow-2xl">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400">
+          <div className="absolute inset-0 bg-black/80 backdrop-blur-sm p-4 sm:p-6 flex items-center justify-center z-50 animate-fade-in">
+            <div className="bg-zinc-900 border border-zinc-700 rounded-2xl p-5 max-w-lg w-full space-y-3.5 shadow-2xl max-h-[85vh] flex flex-col">
+              <div className="flex items-center gap-3 shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
                   <Zap className="w-5 h-5" />
                 </div>
                 <div>
-                  <h4 className="text-sm font-bold text-white">Konfirmasi Penugasan Re-Training</h4>
-                  <p className="text-xs text-zinc-400">Modul K3 Kategori: {selectedCatForAssignment}</p>
+                  <h4 className="text-sm font-bold text-white">Pilih Penerima Re-Training (Terarah)</h4>
+                  <p className="text-xs text-zinc-400">
+                    Kategori: <strong className="text-zinc-200">{selectedCatForAssignment}</strong> · Tenggat 7 hari
+                  </p>
                 </div>
               </div>
 
-              <div className="p-3 bg-zinc-950 rounded-xl border border-zinc-800 space-y-2 text-xs text-zinc-300">
-                <div className="flex items-center justify-between">
-                  <span className="text-zinc-500">Divisi Target:</span>
-                  <strong className="text-white">{selectedDiv}</strong>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-zinc-500">Jumlah Personel:</span>
-                  <strong className="text-cyan-400">{filteredWorkers.length} Pekerja</strong>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-zinc-500">Tenggat Waktu:</span>
-                  <strong className="text-amber-300">7 Hari Sejak Ditugaskan</strong>
-                </div>
-                <div className="text-[11px] text-zinc-400 pt-1 border-t border-zinc-800/80">
-                  Sistem akan mengirimkan notifikasi tugas prioritas tinggi ke dashboard masing-masing staf operasional.
+              {/* Quick Select Controls */}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-zinc-950 px-3 py-2 rounded-xl border border-zinc-800 shrink-0">
+                <span className="text-zinc-300">
+                  Dipilih: <strong className="text-cyan-400">{selectedWorkerIds.size}</strong> / {candidateWorkersForSelectedCat.length} personel
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedWorkerIds(
+                        new Set(
+                          candidateWorkersForSelectedCat
+                            .filter((e) => e.hasGap && !activeAssignedWorkerIdsForSelectedCat.has(e.worker.id))
+                            .map((e) => e.worker.id)
+                        )
+                      )
+                    }
+                    className="px-2 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 font-bold text-[10px]"
+                  >
+                    Hanya Gap &lt;75%
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedWorkerIds(
+                        new Set(
+                          candidateWorkersForSelectedCat
+                            .filter((e) => !activeAssignedWorkerIdsForSelectedCat.has(e.worker.id))
+                            .map((e) => e.worker.id)
+                        )
+                      )
+                    }
+                    className="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-bold text-[10px]"
+                  >
+                    Pilih Semua
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedWorkerIds(new Set())}
+                    className="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-400 font-bold text-[10px]"
+                  >
+                    Kosongkan
+                  </button>
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-2.5 pt-1">
+              {/* Scrollable Worker Checklist */}
+              <div className="overflow-y-auto custom-scrollbar space-y-1.5 max-h-60 pr-1 flex-1">
+                {candidateWorkersForSelectedCat.map(({ worker, percentage, hasGap }) => {
+                  const alreadyActive = activeAssignedWorkerIdsForSelectedCat.has(worker.id);
+                  const isChecked = selectedWorkerIds.has(worker.id);
+                  return (
+                    <label
+                      key={worker.id}
+                      className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs transition ${
+                        alreadyActive
+                          ? 'bg-zinc-950/50 border-zinc-800/60 opacity-60 cursor-not-allowed'
+                          : isChecked
+                          ? 'bg-amber-500/10 border-amber-500/40 cursor-pointer'
+                          : 'bg-zinc-950 border-zinc-800 hover:border-zinc-700 cursor-pointer'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <input
+                          type="checkbox"
+                          disabled={alreadyActive}
+                          checked={isChecked}
+                          onChange={() => toggleWorkerSelection(worker.id)}
+                          className="rounded border-zinc-600 bg-zinc-900 text-amber-500"
+                        />
+                        <div className="min-w-0">
+                          <div className="font-bold text-white truncate">{worker.name}</div>
+                          <div className="text-[10px] text-zinc-400 truncate">
+                            {worker.employeeId} · {worker.division} · {worker.role}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {alreadyActive ? (
+                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-700/50">
+                            Sudah Ditugaskan
+                          </span>
+                        ) : (
+                          <span
+                            className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded border ${
+                              hasGap
+                                ? 'bg-rose-950/70 text-rose-300 border-rose-700/50'
+                                : 'bg-emerald-950/60 text-emerald-300 border-emerald-700/40'
+                            }`}
+                          >
+                            {percentage}%
+                          </span>
+                        )}
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+
+              <div className="text-[11px] text-zinc-400 bg-zinc-950/80 border border-zinc-800 rounded-xl px-3 py-2 shrink-0">
+                Notifikasi hanya dikirim secara privat ke akun <strong>{selectedWorkerIds.size} personel terpilih</strong> di atas (tidak masuk ke pekerja lain maupun lonceng Admin).
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-1 shrink-0">
                 <button
                   type="button"
                   disabled={isAssigning}
@@ -380,12 +559,12 @@ export const CompetencyGapAnalysisModal: React.FC<CompetencyGapAnalysisModalProp
                 </button>
                 <button
                   type="button"
-                  disabled={isAssigning}
+                  disabled={isAssigning || selectedWorkerIds.size === 0}
                   onClick={handleConfirmAssignment}
-                  className="px-4 py-2 bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold rounded-xl transition flex items-center gap-1.5 shadow-lg shadow-amber-950 disabled:opacity-50"
+                  className="px-4 py-2 bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold rounded-xl transition flex items-center gap-1.5 shadow-lg shadow-amber-950 disabled:opacity-40"
                 >
                   {isAssigning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Zap className="w-4 h-4" />}
-                  <span>Kirim Penugasan Sekarang</span>
+                  <span>Kirim ke {selectedWorkerIds.size} Personel</span>
                 </button>
               </div>
             </div>

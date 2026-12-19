@@ -660,13 +660,13 @@ export const AdminNotificationPanel: React.FC<AdminNotificationPanelProps> = ({ 
               </div>
               <div>
                 <div className="text-xs font-black text-white flex items-center gap-2">
-                  <span>Administrator Memonitor Seluruh Notifikasi Lintas Role</span>
+                  <span>Tampilkan Semua Notifikasi Lintas User di Lonceng Admin</span>
                   <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30">
-                    Master Visibility
+                    Opsional (Default OFF)
                   </span>
                 </div>
                 <p className="text-[11px] text-zinc-400 mt-1 leading-relaxed">
-                  Jika diaktifkan, akun Administrator dapat melihat seluruh log notifikasi operasional dan K3 (termasuk verifikasi SIO dan reward personal) untuk pemantauan kepatuhan tanpa batasan.
+                  Disarankan <strong>NONAKTIF</strong> agar lonceng Admin tidak kebanjiran notifikasi personal pekerja (seperti Re-Training massal). Seluruh log notifikasi lintas user tetap dapat diaudit kapan saja pada tab <em>Siaran &amp; Riwayat Notifikasi</em>.
                 </p>
               </div>
             </div>

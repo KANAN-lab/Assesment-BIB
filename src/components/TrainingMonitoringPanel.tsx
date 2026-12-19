@@ -153,16 +153,21 @@ export const TrainingMonitoringPanel: React.FC<TrainingMonitoringPanelProps> = (
     });
   }, [assignments, statusFilter, divisionFilter, search]);
 
-  // Reminder Action
+  // Reminder Action (dengan dedupeKey harian agar tidak spam notifikasi berlipat ke pekerja)
   const handleSendReminder = (item: TrainingAssignmentRecord) => {
+    const todayKey = new Date().toISOString().slice(0, 10);
     NotificationEngine.addNotification({
       recipientId: item.workerId,
       recipientRole: 'worker',
       title: `⏰ Pengingat Re-Training K3: ${item.moduleCode}`,
       message: `Peringatan: Re-Training modul ${item.moduleTitle} ditugaskan sampai ${item.deadlineDate}. Segera selesaikan sebelum batas waktu berakhir.`,
       type: 'audit',
+      metadata: {
+        dedupeKey: `reminder:${item.workerId}:${item.moduleCode}:${todayKey}`,
+        moduleCode: item.moduleCode,
+      },
     });
-    showNotification(`Notifikasi pengingat terkirim ke ${item.workerName || 'Pekerja'}.`);
+    showNotification(`Notifikasi pengingat terkirim khusus ke ${item.workerName || 'Pekerja'}.`);
   };
 
   // Mark Completed Manually

@@ -19,6 +19,7 @@ export interface AssignGapTrainingParams {
 export interface TrainingAssignmentResult {
   success: boolean;
   assignedCount: number;
+  skippedCount?: number;
   category: string;
   moduleCode: string;
   moduleTitle: string;
@@ -237,23 +238,30 @@ export class TrainingAssignmentService {
 
       const activeAssignments = this.getActiveAssignmentsForWorker(worker.id);
       const results: TrainingAssignmentResult[] = [];
+      const newRecords: TrainingAssignmentRecord[] = [];
+      const newNotifications: Array<{
+        recipientId: string;
+        recipientRole: 'worker';
+        title: string;
+        message: string;
+        type: 'audit';
+        metadata: Record<string, any>;
+      }> = [];
 
       for (const weak of weakCategories) {
         const matchingModule = this.findMatchingSopModule(weak.category, allModules);
         if (!matchingModule) continue;
 
-        // Idempotency: Cegah duplikasi jika pekerja sudah memiliki penugasan modul yang sama dalam 14 hari terakhir
-        const isAlreadyAssigned = activeAssignments.some(
-          (a) => a.moduleCode === matchingModule.code && !a.isCompleted
-        );
+        // Idempotency: Cegah duplikasi jika pekerja sudah memiliki penugasan modul yang sama
+        const isAlreadyAssigned =
+          activeAssignments.some((a) => a.moduleCode === matchingModule.code && !a.isCompleted) ||
+          newRecords.some((r) => r.moduleCode === matchingModule.code);
         if (isAlreadyAssigned) continue;
 
-        // Deadline: 7 hari kalender dari sekarang
         const deadline = new Date();
         deadline.setDate(deadline.getDate() + 7);
         const deadlineDateStr = formatIndonesianDate(deadline.toISOString(), true);
 
-        // Rekam penugasan baru
         const record: TrainingAssignmentRecord = {
           id: `assign-auto-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
           category: weak.category,
@@ -270,16 +278,15 @@ export class TrainingAssignmentService {
           isCompleted: false,
         };
 
-        this.recordAssignment(record);
-
-        // Kirim notifikasi prioritas tinggi ke akun pekerja
-        NotificationEngine.addNotification({
+        newRecords.push(record);
+        newNotifications.push({
           recipientId: worker.id,
           recipientRole: 'worker',
           title: `🚨 Penugasan Re-Training Wajib: ${weak.category}`,
           message: `Berdasarkan hasil evaluasi audit Divisi ${worker.division}, skor kategori ${weak.category} (${weak.percentage}%) berada di bawah standar. Anda wajib menyelesaikan ${matchingModule.title} (${matchingModule.code}) sebelum ${deadlineDateStr}.`,
           type: 'audit',
           metadata: {
+            dedupeKey: `retrain:${worker.id}:${matchingModule.code}`,
             category: weak.category,
             division: worker.division,
             moduleId: matchingModule.id,
@@ -291,7 +298,6 @@ export class TrainingAssignmentService {
           },
         });
 
-        // Log audit trail
         logActivity(
           worker.id,
           worker.name,
@@ -307,6 +313,11 @@ export class TrainingAssignmentService {
           moduleTitle: matchingModule.title,
           deadlineDate: deadlineDateStr,
         });
+      }
+
+      if (newRecords.length > 0) {
+        this.recordAssignmentsBatch(newRecords);
+        NotificationEngine.addNotificationsBatch(newNotifications);
       }
 
       if (results.length > 0) {
@@ -340,33 +351,61 @@ export class TrainingAssignmentService {
     deadline.setDate(deadline.getDate() + 7);
     const deadlineDate = formatIndonesianDate(deadline.toISOString(), true);
 
-    for (const w of targetWorkers) {
-      const record: TrainingAssignmentRecord = {
-        id: `assign-${Date.now()}-${w.id.slice(0, 5)}`,
+    // Deduplikasi terhadap tugas aktif agar tidak spam dua kali untuk modul & pekerja yang sama
+    const existingList = this.getAssignments();
+    const activeWorkerIdsForModule = new Set(
+      existingList
+        .filter((a) => !a.isCompleted && a.moduleCode === moduleCode)
+        .map((a) => a.workerId)
+    );
+
+    const newRecords: TrainingAssignmentRecord[] = [];
+    const newNotifications: Array<{
+      recipientId: string;
+      recipientRole: 'worker';
+      title: string;
+      message: string;
+      type: 'audit';
+      metadata: Record<string, any>;
+    }> = [];
+    const seenWorkerIds = new Set<string>();
+    let skippedCount = 0;
+
+    const baseTs = Date.now();
+    targetWorkers.forEach((w, idx) => {
+      if (!w?.id || seenWorkerIds.has(w.id)) return;
+      seenWorkerIds.add(w.id);
+
+      if (activeWorkerIdsForModule.has(w.id)) {
+        skippedCount++;
+        return;
+      }
+
+      newRecords.push({
+        id: `assign-${baseTs + idx}-${w.id.slice(0, 6)}`,
         category,
-        division,
+        division: w.division || division,
         moduleCode,
         moduleTitle,
         moduleId: matchingModule?.id,
         workerId: w.id,
         workerName: w.name,
-        assignedAt: new Date().toISOString(),
+        assignedAt: new Date(baseTs + idx).toISOString(),
         assignedBy,
         deadlineDate,
         isCompleted: false,
-      };
+      });
 
-      this.recordAssignment(record);
-
-      NotificationEngine.addNotification({
+      newNotifications.push({
         recipientId: w.id,
         recipientRole: 'worker',
         title: `🚨 Penugasan Re-Training K3: ${category}`,
-        message: `Berdasarkan audit gap kompetensi Divisi ${division}, Anda wajib menyelesaikan ${moduleTitle} (${moduleCode}). Batas penyelesaian: ${deadlineDate}.`,
+        message: `Berdasarkan audit gap kompetensi Divisi ${w.division || division}, Anda wajib menyelesaikan ${moduleTitle} (${moduleCode}). Batas penyelesaian: ${deadlineDate}.`,
         type: 'audit',
         metadata: {
+          dedupeKey: `retrain:${w.id}:${moduleCode}`,
           category,
-          division,
+          division: w.division || division,
           moduleId: matchingModule?.id,
           moduleCode,
           moduleTitle,
@@ -374,12 +413,18 @@ export class TrainingAssignmentService {
           assignedBy,
         },
       });
+    });
+
+    if (newRecords.length > 0) {
+      // 1x simpan & sync cloud + 1x batch insert notifikasi (hanya ke masing-masing penerima, tanpa spam)
+      this.recordAssignmentsBatch(newRecords);
+      NotificationEngine.addNotificationsBatch(newNotifications);
 
       logActivity(
-        w.id,
-        w.name,
+        newRecords[0].workerId,
+        assignedBy,
         'sop_completed',
-        `Ditugaskan Re-Training K3 [${category}] oleh ${assignedBy}`
+        `Menugaskan Re-Training K3 [${category} / ${moduleCode}] kepada ${newRecords.length} personel (${division})`
       ).catch(() => {});
     }
 
@@ -387,7 +432,8 @@ export class TrainingAssignmentService {
 
     return {
       success: true,
-      assignedCount: targetWorkers.length,
+      assignedCount: newRecords.length,
+      skippedCount,
       category,
       moduleCode,
       moduleTitle,
@@ -481,14 +527,15 @@ export class TrainingAssignmentService {
     }
   }
 
-  private static recordAssignment(assignment: TrainingAssignmentRecord): void {
+  private static recordAssignmentsBatch(assignments: TrainingAssignmentRecord[]): void {
+    if (!assignments || assignments.length === 0) return;
     try {
       const list = this.getAssignments();
-      const merged = this.mergeAssignments([assignment], list);
+      const merged = this.mergeAssignments(assignments, list);
       safeLocalStorageSetItem(this.STORAGE_KEY, merged);
-      this.syncMutationToSupabase([assignment]).catch(() => {});
+      this.syncMutationToSupabase(assignments).catch(() => {});
     } catch (e) {
-      console.warn('[TrainingAssignmentService] Failed to cache assignment:', e);
+      console.warn('[TrainingAssignmentService] Failed to cache batch assignments:', e);
     }
   }
 }
