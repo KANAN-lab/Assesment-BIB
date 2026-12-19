@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import type { IncidentReport } from '../types/assessment';
 import { createIncidentReport } from '../lib/supabaseService';
-import { uploadFileToGoogleDrive, GDRIVE_TARGET_FOLDER_ID, GDRIVE_FOLDER_URL } from '../lib/googleDriveService';
+import { uploadFileToGoogleDrive, compressImageIfAppropriate, GDRIVE_TARGET_FOLDER_ID, GDRIVE_FOLDER_URL } from '../lib/googleDriveService';
 import { NotificationEngine } from '../domain/NotificationEngine';
 import { SystemConfigService } from '../domain/SystemConfigService';
 
@@ -48,6 +48,26 @@ const SEVERITY_OPTIONS: { value: IncidentReport['severity']; label: string; colo
   { value: 'critical', label: 'Kritis',   color: 'border-rose-500/50 bg-rose-500/10 text-rose-300' },
 ];
 
+function getNowWibDateTimeLocal(): string {
+  const now = new Date();
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Jakarta',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(now);
+    const get = (type: string) => parts.find((p) => p.type === type)?.value || '00';
+    const hh = get('hour') === '24' ? '00' : get('hour');
+    return `${get('year')}-${get('month')}-${get('day')}T${hh}:${get('minute')}`;
+  } catch {
+    return new Date(now.getTime() + 7 * 60 * 60 * 1000).toISOString().slice(0, 16);
+  }
+}
+
 export const IncidentReportModal: React.FC<IncidentReportModalProps> = ({
   workerId, workerName, onClose, onSuccess,
 }) => {
@@ -62,7 +82,7 @@ export const IncidentReportModal: React.FC<IncidentReportModalProps> = ({
   const [location, setLocation] = useState('');
   const [description, setDescription] = useState('');
   const [severity, setSeverity] = useState<IncidentReport['severity']>('low');
-  const [occurredAt, setOccurredAt] = useState(new Date().toISOString().slice(0, 16));
+  const [occurredAt, setOccurredAt] = useState<string>(getNowWibDateTimeLocal);
   const { submit: idempSubmit, isSubmitting: loading, idempotencyError, clearIdempotencyError, currentKey: _idemp } = useIdempotentSubmit({
     workerId,
     formType: 'incident',
@@ -72,13 +92,25 @@ export const IncidentReportModal: React.FC<IncidentReportModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const [gdriveFileUrl, setGdriveFileUrl] = useState<string | null>(null);
+  const [photoUploadStatus, setPhotoUploadStatus] = useState<'none' | 'success' | 'failed'>('none');
+  const [photoUploadError, setPhotoUploadError] = useState<string | null>(null);
 
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+  const photoPreviewRef = useRef<string | null>(null);
   const [compressing, setCompressing] = useState(false);
   const [compressionRatio, setCompressionRatio] = useState<string | null>(null);
   const [originalSizeKb, setOriginalSizeKb] = useState<number | undefined>(undefined);
   const [compressedSizeKb, setCompressedSizeKb] = useState<number | undefined>(undefined);
+
+  useEffect(() => {
+    return () => {
+      if (photoPreviewRef.current) {
+        URL.revokeObjectURL(photoPreviewRef.current);
+        photoPreviewRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     document.body.style.overflow = 'hidden';
@@ -104,14 +136,48 @@ export const IncidentReportModal: React.FC<IncidentReportModalProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const origKb = Math.round(file.size / 1024);
-    setOriginalSizeKb(origKb);
-    setCompressedSizeKb(origKb);
-    setCompressionRatio('100% Kualitas Asli (Lossless)');
-    setCompressing(false);
     setError(null);
-    setPhotoFile(file);
-    setPhotoPreview(URL.createObjectURL(file));
+    setCompressing(true);
+    const origKb = Math.max(1, Math.round(file.size / 1024));
+    setOriginalSizeKb(origKb);
+
+    try {
+      const processed = await compressImageIfAppropriate(file);
+      const finalFile =
+        processed instanceof File
+          ? processed
+          : new File([processed], file.name, { type: processed.type || file.type || 'image/jpeg' });
+      const compKb = Math.max(1, Math.round(finalFile.size / 1024));
+
+      setCompressedSizeKb(compKb);
+      if (compKb < origKb) {
+        const savedPct = Math.round(((origKb - compKb) / origKb) * 100);
+        setCompressionRatio(`${origKb} KB → ${compKb} KB (Hemat ${savedPct}%)`);
+      } else {
+        setCompressionRatio(`${origKb} KB (Ukuran sudah optimal, tanpa kompresi ulang)`);
+      }
+
+      if (photoPreviewRef.current) {
+        URL.revokeObjectURL(photoPreviewRef.current);
+      }
+      const previewUrl = URL.createObjectURL(finalFile);
+      photoPreviewRef.current = previewUrl;
+      setPhotoFile(finalFile);
+      setPhotoPreview(previewUrl);
+    } catch (err) {
+      console.warn('[IncidentReportModal] Gagal kompresi foto, memakai berkas asli:', err);
+      setCompressedSizeKb(origKb);
+      setCompressionRatio(`${origKb} KB (Berkas asli)`);
+      if (photoPreviewRef.current) {
+        URL.revokeObjectURL(photoPreviewRef.current);
+      }
+      const previewUrl = URL.createObjectURL(file);
+      photoPreviewRef.current = previewUrl;
+      setPhotoFile(file);
+      setPhotoPreview(previewUrl);
+    } finally {
+      setCompressing(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -133,11 +199,13 @@ export const IncidentReportModal: React.FC<IncidentReportModalProps> = ({
       const idemp = IdempotencyEngine.generateKey(workerId, 'incident', { incidentType, location, description, severity });
 
       let photoUrlData: string | undefined = undefined;
+      setGdriveFileUrl(null);
+      setPhotoUploadError(null);
 
       // 1. Programmatic Automatic Upload directly to Google Drive Server with User-Bound Subfolder
       if (photoFile) {
         setUploadStep('Mengunggah berkas bukti otomatis ke Google Drive...');
-        const formattedDate = new Date().toISOString().slice(0, 10);
+        const formattedDate = getNowWibDateTimeLocal().slice(0, 10);
         const cleanWorkerName = workerName.replace(/[^a-zA-Z0-9]/g, '_');
         const gdriveFilename = `DAM_Insiden_${cleanWorkerName}_${formattedDate}_${Date.now()}.jpg`;
 
@@ -146,30 +214,39 @@ export const IncidentReportModal: React.FC<IncidentReportModalProps> = ({
           workerName,
           moduleCategory: 'Laporan_Insiden',
           customFilename: gdriveFilename,
+          compressImage: false,
         });
 
-        if (gdriveRes.webViewLink) {
-          setGdriveFileUrl(gdriveRes.webViewLink);
+        if (gdriveRes.success && (gdriveRes.directUrl || gdriveRes.webViewLink)) {
+          photoUrlData = gdriveRes.directUrl || gdriveRes.webViewLink;
+          setGdriveFileUrl(gdriveRes.webViewLink || gdriveRes.directUrl || null);
+          setPhotoUploadStatus('success');
+        } else {
+          photoUrlData = undefined;
+          setPhotoUploadStatus('failed');
+          setPhotoUploadError(gdriveRes.error || 'Gagal mengunggah berkas bukti ke Google Drive.');
         }
-        if (gdriveRes.directUrl) {
-          photoUrlData = gdriveRes.directUrl;
-        }
+      } else {
+        setPhotoUploadStatus('none');
       }
 
       setUploadStep('Menyimpan laporan insiden ke sistem...');
 
-      if (!photoUrlData) {
-        photoUrlData = 'https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?w=800&auto=format&fit=crop&q=80';
-      }
+      const parsedOccurredAt = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(occurredAt)
+        ? new Date(`${occurredAt}:00+07:00`)
+        : new Date(occurredAt);
+      const occurredAtIso = isNaN(parsedOccurredAt.getTime())
+        ? new Date().toISOString()
+        : parsedOccurredAt.toISOString();
 
       const report = await createIncidentReport(workerId, {
         incidentType,
         location: location.trim(),
         description: description.trim(),
         severity,
-        occurredAt: new Date(occurredAt).toISOString(),
+        occurredAt: occurredAtIso,
         photoUrl: photoUrlData,
-        gdriveFolderId: GDRIVE_TARGET_FOLDER_ID,
+        gdriveFolderId: photoUrlData ? GDRIVE_TARGET_FOLDER_ID : undefined,
         originalSizeKb,
         compressedSizeKb,
       }, idemp);
@@ -246,23 +323,42 @@ export const IncidentReportModal: React.FC<IncidentReportModalProps> = ({
             </p>
 
             <div className="bg-zinc-950 border border-zinc-800 p-4 rounded-xl space-y-2 text-xs text-left w-full max-w-md">
-              <div className="font-bold text-emerald-400 flex items-center gap-1.5">
-                <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-                Upload Otomatis Ke Google Drive Server Berhasil!
-              </div>
-              {compressionRatio && (
-                <p className="text-[11px] text-zinc-300">Kompresi HD Library: {compressionRatio}</p>
+              {photoUploadStatus === 'success' ? (
+                <>
+                  <div className="font-bold text-emerald-400 flex items-center gap-1.5">
+                    <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+                    Upload Otomatis Ke Google Drive Server Berhasil!
+                  </div>
+                  {compressionRatio && (
+                    <p className="text-[11px] text-zinc-300">Kompresi Foto: {compressionRatio}</p>
+                  )}
+                  <a
+                    href={gdriveFileUrl || GDRIVE_FOLDER_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-2 w-full py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl transition flex items-center justify-center gap-2 shadow-lg shadow-emerald-950"
+                  >
+                    <FolderUp className="w-4 h-4" />
+                    Buka Berkas di Google Drive
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                </>
+              ) : photoUploadStatus === 'failed' ? (
+                <>
+                  <div className="font-bold text-amber-400 flex items-center gap-1.5">
+                    <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                    Laporan Tersimpan Tanpa Lampiran Foto
+                  </div>
+                  <p className="text-[11px] text-zinc-400 leading-relaxed">
+                    Unggah foto bukti ke Google Drive gagal{photoUploadError ? ` (${photoUploadError})` : ''}. Data kronologi insiden tetap tercatat dan masuk antrean validasi Supervisor.
+                  </p>
+                </>
+              ) : (
+                <div className="text-[11px] text-zinc-400 flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-zinc-500 shrink-0" />
+                  <span>Laporan dikirim tanpa lampiran foto bukti.</span>
+                </div>
               )}
-              <a
-                href={gdriveFileUrl || GDRIVE_FOLDER_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="mt-2 w-full py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl transition flex items-center justify-center gap-2 shadow-lg shadow-emerald-950"
-              >
-                <FolderUp className="w-4 h-4" />
-                Buka Folder Google Drive Target
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
             </div>
           </div>
         ) : (
@@ -406,10 +502,6 @@ export const IncidentReportModal: React.FC<IncidentReportModalProps> = ({
                             src={photoPreview}
                             alt="Bukti Insiden"
                             className="w-20 h-20 object-cover rounded-xl border border-zinc-700 shrink-0"
-                            onError={(e) => {
-                              e.currentTarget.src =
-                                'https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?w=800&auto=format&fit=crop&q=80';
-                            }}
                           />
                           <div className="text-left flex-1 min-w-0 space-y-1">
                             <div className="text-xs font-bold text-white truncate">{photoFile?.name}</div>

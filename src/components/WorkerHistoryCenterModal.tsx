@@ -189,6 +189,7 @@ export function WorkerHistoryCenterModal({
         const entries: PointMutationEntry[] = [];
 
         // 1. Sanksi Disiplin K3 (- PTS)
+        await DisciplinaryService.fetchActionsFromSupabase();
         const discData = DisciplinaryService.getActionsByWorkerId(workerId);
         setDisciplinaryActions(discData);
         discData.forEach((action) => {
@@ -460,6 +461,7 @@ export function WorkerHistoryCenterModal({
         const data = await fetchIncidentReports(workerId);
         setIncidents(data);
       } else if (activeTab === 'disciplinary') {
+        await DisciplinaryService.fetchActionsFromSupabase();
         const data = DisciplinaryService.getActionsByWorkerId(workerId);
         setDisciplinaryActions(data);
       } else if (activeTab === 'handovers') {

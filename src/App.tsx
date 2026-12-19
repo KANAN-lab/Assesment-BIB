@@ -53,6 +53,7 @@ const OfflineQueueDrawer = lazyWithRetry(() => import('./components/OfflineQueue
 import { ShiftHandoverEntity } from './types/handover';
 import { HandoverManager } from './lib/handoverService';
 import { LicenseService } from './lib/licenseService';
+import { DisciplinaryService } from './lib/disciplinaryService';
 import { MheLicenseEntity } from './types/license';
 import { OfflineQueueManager } from './lib/offlineQueueManager';
 
@@ -101,6 +102,7 @@ import { WorkerProfile, RewardItem, RewardHistory, AuditInput, LeaderboardEntry,
 import { RoleEntity } from './domain/RoleEntity';
 import { WorkerEntity } from './domain/WorkerEntity';
 import { SystemConfigService } from './domain/SystemConfigService';
+import { NotificationEngine } from './domain/NotificationEngine';
 import { PermissionService } from './domain/PermissionService';
 import { TrainingAssignmentService } from './domain/TrainingAssignmentService';
 import { WorkerTrainingAssignmentCard } from './components/WorkerTrainingAssignmentCard';
@@ -143,13 +145,15 @@ export const App: React.FC = () => {
   const [showWorkerSioModal, setShowWorkerSioModal] = useState(false);
   const [showBibInfoModal, setShowBibInfoModal] = useState(false);
   const [workerLicense, setWorkerLicense] = useState<MheLicenseEntity | undefined>(() =>
-    currentWorker ? (LicenseService.getLicenseByWorkerId(currentWorker.id) || LicenseService.getLicenseByWorkerId(currentWorker.employeeId)) : undefined
+    currentWorker ? LicenseService.getLicenseByWorkerId(currentWorker.id, currentWorker.employeeId) : undefined
   );
 
   useEffect(() => {
     const updateLic = () => {
       if (currentWorker) {
-        setWorkerLicense(LicenseService.getLicenseByWorkerId(currentWorker.id) || LicenseService.getLicenseByWorkerId(currentWorker.employeeId));
+        setWorkerLicense(LicenseService.getLicenseByWorkerId(currentWorker.id, currentWorker.employeeId));
+      } else {
+        setWorkerLicense(undefined);
       }
     };
     updateLic();
@@ -170,7 +174,10 @@ export const App: React.FC = () => {
 
   // ── Auth & UI state ──
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [fatalError, setFatalError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [, setConfigRevision] = useState(0);
+  const hasLoadedWorkersRef = useRef(false);
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [showDailyQuizModal, setShowDailyQuizModal] = useState(false);
   const [showChecklistModal, setShowChecklistModal] = useState(false);
@@ -181,10 +188,40 @@ export const App: React.FC = () => {
   const [matrixInitialScores, setMatrixInitialScores] = useState<Record<string, number>>({});
   const [auditModalInitialScores, setAuditModalInitialScores] = useState<Record<string, number>>({});
 
-  // ── Auto-Clean Bloated Base64 Storage on Boot ──
+  // ── Auto-Clean Bloated Base64 Storage & Boot Cloud Sync (SYS-02, SYS-03) ──
   useEffect(() => {
     cleanExistingLocalStorageQuota();
+
+    const handleConfigUpdate = () => setConfigRevision((v) => v + 1);
+    window.addEventListener('gappy_config_updated', handleConfigUpdate);
+
+    Promise.all([
+      SystemConfigService.fetchRemoteConfig().catch(() => {}),
+      NotificationEngine.fetchRoutingPolicyFromRemote().catch(() => {}),
+      LicenseService.fetchLicensesFromSupabase()
+        .then(() => {
+          window.dispatchEvent(new CustomEvent('gappy_licenses_updated'));
+        })
+        .catch(() => {}),
+      DisciplinaryService.fetchActionsFromSupabase().catch(() => {}),
+    ]).catch(() => {});
+
+    return () => {
+      window.removeEventListener('gappy_config_updated', handleConfigUpdate);
+    };
   }, []);
+
+  // Track apakah boot awal sudah memiliki data worker (untuk membedakan fatal vs toast error)
+  useEffect(() => {
+    hasLoadedWorkersRef.current = allWorkers.length > 0;
+  }, [allWorkers.length]);
+
+  // Auto-dismiss toast error aksi harian setelah 5 detik
+  useEffect(() => {
+    if (!actionError) return;
+    const timer = window.setTimeout(() => setActionError(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [actionError]);
 
   // ── Strict RBAC Enforcement Effect ──
   useEffect(() => {
@@ -198,7 +235,7 @@ export const App: React.FC = () => {
   // ── Load data for specific worker ──
   const loadDataForWorker = useCallback(async (workerId: string, initialWorker?: WorkerProfile) => {
     setLoading(true);
-    setError(null);
+    setFatalError(null);
     try {
       const [worker, workers, lb, catalog, history, competencyScores, scoresHist] = await Promise.all([
         initialWorker ? Promise.resolve(initialWorker) : fetchWorkerById(workerId).catch(() => AuthSessionService.getCachedWorker()),
@@ -241,6 +278,7 @@ export const App: React.FC = () => {
       }
 
       AuthSessionService.saveCachedWorker(effectiveWorker);
+      hasLoadedWorkersRef.current = true;
       setCurrentWorker(effectiveWorker);
       setAllWorkers(workers.length > 0 ? workers : [effectiveWorker]);
       setLeaderboard(lb);
@@ -287,7 +325,11 @@ export const App: React.FC = () => {
       setShowLoginModal(false);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Gagal terhubung ke database.';
-      setError(msg);
+      if (!hasLoadedWorkersRef.current) {
+        setFatalError(msg);
+      } else {
+        setActionError(msg);
+      }
     } finally {
       setLoading(false);
     }
@@ -526,7 +568,7 @@ export const App: React.FC = () => {
             updatedWorker.status === 'pending_approval' ||
             updatedWorker.status === 'resigned'
           ) {
-            setError(
+            setActionError(
               updatedWorker.status === 'resigned'
                 ? 'Status akun Anda telah diubah menjadi Resign / Offboard oleh Administrator. Sesi diakhiri.'
                 : updatedWorker.status === 'inactive'
@@ -698,25 +740,28 @@ export const App: React.FC = () => {
           if (!prev) return null;
           const updatedPts = typeof newTotalPoints === 'number'
             ? newTotalPoints
-            : (prev.totalPoints + (typeof pointsEarned === 'number' ? pointsEarned : 0));
+            : Math.max(0, prev.totalPoints + (typeof pointsEarned === 'number' ? pointsEarned : 0));
 
-          let op = typeof newOperationalPoints === 'number'
-            ? newOperationalPoints
-            : (prev.operationalPoints ?? 0);
-          let pr = typeof newPrestigePoints === 'number'
-            ? newPrestigePoints
-            : (prev.prestigePoints ?? Math.max(0, prev.totalPoints - op));
+          const prevOp = prev.operationalPoints ?? 0;
+          const prevPr = prev.prestigePoints ?? Math.max(0, prev.totalPoints - prevOp);
 
-          if (deductedOperational !== undefined) {
-            op = Math.max(0, op - deductedOperational);
+          let op = typeof newOperationalPoints === 'number' ? newOperationalPoints : prevOp;
+          let pr = typeof newPrestigePoints === 'number' ? newPrestigePoints : prevPr;
+
+          if (typeof newOperationalPoints !== 'number') {
+            if (typeof deductedOperational === 'number') {
+              op = Math.max(0, op - deductedOperational);
+            } else if (walletType === 'operational' && typeof pointsEarned === 'number') {
+              op = Math.max(0, op + pointsEarned);
+            }
           }
-          if (deductedPrestige !== undefined) {
-            pr = Math.max(0, pr - deductedPrestige);
-          }
-          if (typeof newOperationalPoints !== 'number' && walletType === 'operational' && typeof pointsEarned === 'number' && pointsEarned > 0) {
-            op += pointsEarned;
-          } else if (typeof newPrestigePoints !== 'number' && walletType === 'prestige' && typeof pointsEarned === 'number' && pointsEarned > 0) {
-            pr += pointsEarned;
+
+          if (typeof newPrestigePoints !== 'number') {
+            if (typeof deductedPrestige === 'number') {
+              pr = Math.max(0, pr - deductedPrestige);
+            } else if (walletType === 'prestige' && typeof pointsEarned === 'number') {
+              pr = Math.max(0, pr + pointsEarned);
+            }
           }
 
           return {
@@ -826,7 +871,7 @@ export const App: React.FC = () => {
           setLoading(false);
           setShowLoginModal(false);
         } else {
-          setError('Gagal menginisialisasi aplikasi.');
+          setFatalError('Gagal menginisialisasi aplikasi.');
           setLoading(false);
         }
       }
@@ -854,7 +899,7 @@ export const App: React.FC = () => {
                   updated.status === 'pending_approval' ||
                   updated.status === 'resigned'
                 ) {
-                  setError('Akses akun Anda telah dinonaktifkan atau berstatus Resign oleh Administrator. Sesi diakhiri.');
+                  setActionError('Akses akun Anda telah dinonaktifkan atau berstatus Resign oleh Administrator. Sesi diakhiri.');
                   handleLogout();
                 } else {
                   setCurrentWorker(updated);
@@ -911,7 +956,7 @@ export const App: React.FC = () => {
       const updated = await fetchAllWorkers();
       setAllWorkers(updated);
     } catch (err) {
-      setError('Gagal menyetujui pendaftaran supervisor.');
+      setActionError('Gagal menyetujui pendaftaran supervisor.');
     }
   };
 
@@ -921,7 +966,7 @@ export const App: React.FC = () => {
       const updated = await fetchAllWorkers();
       setAllWorkers(updated);
     } catch (err) {
-      setError('Gagal menolak pendaftaran.');
+      setActionError('Gagal menolak pendaftaran.');
     }
   };
 
@@ -930,33 +975,47 @@ export const App: React.FC = () => {
     if (!currentWorker || currentWorker.dailyQuizCompleted) return;
 
     const oldWorker = { ...currentWorker };
-    const bonusAwarded = WorkerEntity.calculateStreakBonusPoints(currentWorker.streakDays, basePoints);
-    const newTotal = currentWorker.totalPoints + bonusAwarded;
-    const newTier = WorkerEntity.calculateTier(newTotal);
+    const oldOp = currentWorker.operationalPoints ?? 0;
 
-    if (oldWorker.tier !== newTier) {
-      setTierUpData({ oldTier: oldWorker.tier, newTier, pointsAwarded: bonusAwarded });
-    }
-
+    // Tandai selesai terlebih dulu untuk mencegah klik ganda; poin disinkronkan dari respon server
     setCurrentWorker((prev) =>
       prev
         ? {
             ...prev,
             dailyQuizCompleted: true,
-            totalPoints: newTotal,
-            operationalPoints: (prev.operationalPoints ?? 0) + bonusAwarded,
-            tier: newTier,
           }
         : null
     );
 
     try {
       const res = await completeWorkerQuiz(currentWorker.id, basePoints);
-      if (res?.pointsEarned) {
-        if (oldWorker.tier !== res.newTier) {
-          setTierUpData({ oldTier: oldWorker.tier, newTier: res.newTier, pointsAwarded: res.pointsEarned });
-        }
+      const earned = res?.pointsEarned || 0;
+      const serverTotal =
+        typeof (res as any)?.newTotalPoints === 'number'
+          ? (res as any).newTotalPoints
+          : oldWorker.totalPoints + earned;
+      const serverOp =
+        typeof (res as any)?.newOperationalPoints === 'number'
+          ? (res as any).newOperationalPoints
+          : oldOp + earned;
+      const resolvedTier = res?.newTier || WorkerEntity.calculateTier(serverTotal);
+
+      if (earned > 0 && oldWorker.tier !== resolvedTier) {
+        setTierUpData({ oldTier: oldWorker.tier, newTier: resolvedTier, pointsAwarded: earned });
       }
+
+      setCurrentWorker((prev) =>
+        prev
+          ? {
+              ...prev,
+              dailyQuizCompleted: true,
+              totalPoints: serverTotal,
+              operationalPoints: serverOp,
+              tier: resolvedTier,
+            }
+          : null
+      );
+
       const syncedBeh = await syncWorkerAutoBehavior(currentWorker).catch(() => null);
       if (syncedBeh) {
         setCurrentWorker((prev) =>
@@ -966,7 +1025,7 @@ export const App: React.FC = () => {
         );
       }
       // Insert score history snapshot
-      await insertScoreHistory(currentWorker.id, syncedBeh?.totalScore ?? currentWorker.bibScores.totalScore, newTotal).catch(() => {});
+      await insertScoreHistory(currentWorker.id, syncedBeh?.totalScore ?? currentWorker.bibScores.totalScore, serverTotal).catch(() => {});
       const [lb, scoresHist] = await Promise.all([
         fetchLeaderboard(),
         fetchScoreHistory(currentWorker.id).catch(() => []),
@@ -975,7 +1034,7 @@ export const App: React.FC = () => {
       setScoreHistory(scoresHist);
     } catch (err) {
       setCurrentWorker(oldWorker);
-      setError('Gagal menyinkronkan poin kuis ke server.');
+      setActionError('Gagal menyinkronkan poin kuis ke server.');
     }
   };
 
@@ -985,33 +1044,51 @@ export const App: React.FC = () => {
 
     const basePoints = SystemConfigService.getConfig().preShiftRewardPoints;
     const oldWorker = { ...currentWorker };
-    const newStreak = currentWorker.streakDays + 1;
-    const bonusAwarded = WorkerEntity.calculateStreakBonusPoints(newStreak, basePoints);
-    const newTotal = currentWorker.totalPoints + bonusAwarded;
-    const newTier = WorkerEntity.calculateTier(newTotal);
+    const oldOp = currentWorker.operationalPoints ?? 0;
+    const optimisticStreak = currentWorker.streakDays + 1;
 
-    if (oldWorker.tier !== newTier) {
-      setTierUpData({ oldTier: oldWorker.tier, newTier, pointsAwarded: bonusAwarded });
-    }
-
+    // Jangan menambah poin optimistik secara terpisah agar tidak double-count dengan event gappy_points_awarded
     setCurrentWorker((prev) =>
       prev
         ? {
             ...prev,
             preShiftChecklistDone: true,
-            streakDays: newStreak,
-            totalPoints: newTotal,
-            operationalPoints: (prev.operationalPoints ?? 0) + bonusAwarded,
-            tier: newTier,
+            streakDays: optimisticStreak,
           }
         : null
     );
 
     try {
       const res = await completeWorkerChecklist(currentWorker.id, basePoints);
-      if (res?.pointsEarned && oldWorker.tier !== res.newTier) {
-        setTierUpData({ oldTier: oldWorker.tier, newTier: res.newTier, pointsAwarded: res.pointsEarned });
+      const earned = res?.pointsEarned || 0;
+      const serverTotal =
+        typeof (res as any)?.newTotalPoints === 'number'
+          ? (res as any).newTotalPoints
+          : oldWorker.totalPoints + earned;
+      const serverOp =
+        typeof (res as any)?.newOperationalPoints === 'number'
+          ? (res as any).newOperationalPoints
+          : oldOp + earned;
+      const resolvedStreak = res?.newStreak ?? optimisticStreak;
+      const resolvedTier = res?.newTier || WorkerEntity.calculateTier(serverTotal);
+
+      if (earned > 0 && oldWorker.tier !== resolvedTier) {
+        setTierUpData({ oldTier: oldWorker.tier, newTier: resolvedTier, pointsAwarded: earned });
       }
+
+      setCurrentWorker((prev) =>
+        prev
+          ? {
+              ...prev,
+              preShiftChecklistDone: true,
+              streakDays: resolvedStreak,
+              totalPoints: serverTotal,
+              operationalPoints: serverOp,
+              tier: resolvedTier,
+            }
+          : null
+      );
+
       const syncedBeh = await syncWorkerAutoBehavior(currentWorker).catch(() => null);
       if (syncedBeh) {
         setCurrentWorker((prev) =>
@@ -1020,7 +1097,7 @@ export const App: React.FC = () => {
             : null
         );
       }
-      await insertScoreHistory(currentWorker.id, syncedBeh?.totalScore ?? currentWorker.bibScores.totalScore, newTotal).catch(() => {});
+      await insertScoreHistory(currentWorker.id, syncedBeh?.totalScore ?? currentWorker.bibScores.totalScore, serverTotal).catch(() => {});
       const [lb, scoresHist] = await Promise.all([
         fetchLeaderboard(),
         fetchScoreHistory(currentWorker.id).catch(() => []),
@@ -1029,7 +1106,7 @@ export const App: React.FC = () => {
       setScoreHistory(scoresHist);
     } catch (err) {
       setCurrentWorker(oldWorker);
-      setError('Gagal menyinkronkan checklist safety ke server.');
+      setActionError('Gagal menyinkronkan checklist safety ke server.');
     }
   };
 
@@ -1037,21 +1114,27 @@ export const App: React.FC = () => {
   const handleRedeemReward = async (item: RewardItem, _fallbackCode: string) => {
     if (!currentWorker) return;
 
+    const baseOp = currentWorker.operationalPoints ?? 0;
+    const basePr = currentWorker.prestigePoints ?? Math.max(0, currentWorker.totalPoints - baseOp);
+
     try {
       const result = await AtomicTransactionManager.redeemRewardAtomically(currentWorker.id, item.id);
 
       setCurrentWorker((prev) => {
         if (!prev) return null;
-        const opDeducted = result.deductedOperational || 0;
-        const prDeducted = result.deductedPrestige || 0;
-        const curOp = prev.operationalPoints ?? 0;
-        const curPr = prev.prestigePoints ?? Math.max(0, prev.totalPoints - curOp);
+        const opDeducted =
+          typeof result.deductedOperational === 'number' ? result.deductedOperational : undefined;
+        const prDeducted =
+          typeof result.deductedPrestige === 'number' ? result.deductedPrestige : undefined;
 
         return {
           ...prev,
           totalPoints: result.remainingPoints,
-          operationalPoints: Math.max(0, curOp - opDeducted),
-          prestigePoints: Math.max(0, curPr - prDeducted),
+          operationalPoints:
+            opDeducted !== undefined ? Math.max(0, baseOp - opDeducted) : prev.operationalPoints,
+          prestigePoints:
+            prDeducted !== undefined ? Math.max(0, basePr - prDeducted) : prev.prestigePoints,
+          tier: WorkerEntity.calculateTier(result.remainingPoints),
         };
       });
 
@@ -1065,7 +1148,7 @@ export const App: React.FC = () => {
       return result;
     } catch (err: any) {
       const msg = err.message || 'Gagal melakukan penukaran reward.';
-      setError(msg);
+      setActionError(msg);
       throw err;
     }
   };
@@ -1078,7 +1161,7 @@ export const App: React.FC = () => {
       const updatedHistory = await fetchRedemptionHistory(currentWorker.id);
       setRedemptionHistory(updatedHistory);
     } catch (err: any) {
-      setError(err.message || 'Gagal menandai penyerahan voucher.');
+      setActionError(err.message || 'Gagal menandai penyerahan voucher.');
       throw err;
     }
   };
@@ -1091,7 +1174,7 @@ export const App: React.FC = () => {
       setRewardCatalog(updatedCatalog);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Gagal membuat reward item.';
-      setError(msg);
+      setActionError(msg);
     }
   };
 
@@ -1102,7 +1185,7 @@ export const App: React.FC = () => {
       setRewardCatalog(updatedCatalog);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Gagal memperbarui reward item.';
-      setError(msg);
+      setActionError(msg);
     }
   };
 
@@ -1113,7 +1196,7 @@ export const App: React.FC = () => {
       setRewardCatalog(updatedCatalog);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Gagal mengisi stok reward item.';
-      setError(msg);
+      setActionError(msg);
     }
   };
 
@@ -1124,7 +1207,7 @@ export const App: React.FC = () => {
       setRewardCatalog(updatedCatalog);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Gagal menghapus reward item.';
-      setError(msg);
+      setActionError(msg);
     }
   };
 
@@ -1135,7 +1218,7 @@ export const App: React.FC = () => {
       setRewardCatalog(updatedCatalog);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Gagal mereset kuota bulanan.';
-      setError(msg);
+      setActionError(msg);
     }
   };
 
@@ -1162,7 +1245,7 @@ export const App: React.FC = () => {
       const lb = await fetchLeaderboard();
       setLeaderboard(lb);
     } catch (err) {
-      setError('Gagal memperbarui skor evaluasi supervisor.');
+      setActionError('Gagal memperbarui skor evaluasi supervisor.');
     }
   };
 
@@ -1415,7 +1498,7 @@ export const App: React.FC = () => {
       setMatrixAuditWorker(null);
       return true;
     } catch (err) {
-      setError('Gagal menyimpan audit matriks kompetensi.');
+      setActionError('Gagal menyimpan audit matriks kompetensi.');
       return false;
     }
   };
@@ -1432,35 +1515,22 @@ export const App: React.FC = () => {
     );
   }
 
-  if (showLoginModal || !currentWorker) {
-    return (
-      <LoginModal
-        onLoginSuccess={async (worker, isSharedDevice) => {
-          AuthSessionService.saveCachedWorker(worker);
-          AuthSessionService.setSharedDeviceMode(isSharedDevice);
-          AuthSessionService.broadcastLogin(worker.id);
-          await loadDataForWorker(worker.id, worker);
-        }}
-      />
-    );
-  }
-
-  if (error) {
+  if (fatalError && allWorkers.length === 0) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-zinc-950 px-4">
         <div className="max-w-md w-full bg-zinc-900 border border-rose-500/30 rounded-2xl p-8 text-center">
           <AlertCircle className="w-10 h-10 text-rose-400 mx-auto mb-4" />
           <h2 className="text-white font-bold text-base mb-2">Koneksi Gagal</h2>
-          <p className="text-zinc-400 text-sm mb-6">{error ?? 'Terjadi kesalahan.'}</p>
+          <p className="text-zinc-400 text-sm mb-6">{fatalError ?? 'Terjadi kesalahan.'}</p>
           <div className="flex items-center justify-center gap-3">
             <button
               onClick={() => {
                 const retryId = currentWorker?.id || localStorage.getItem('komar_active_worker_id');
                 if (retryId) {
-                  setError(null);
+                  setFatalError(null);
                   loadDataForWorker(retryId);
                 } else {
-                  setError(null);
+                  setFatalError(null);
                   setShowLoginModal(true);
                 }
               }}
@@ -1470,7 +1540,7 @@ export const App: React.FC = () => {
             </button>
             <button
               onClick={() => {
-                setError(null);
+                setFatalError(null);
                 setCurrentWorker(null);
                 setShowLoginModal(true);
               }}
@@ -1484,16 +1554,58 @@ export const App: React.FC = () => {
     );
   }
 
+  if (showLoginModal || !currentWorker) {
+    return (
+      <>
+        {actionError && (
+          <div
+            role="alert"
+            className="fixed bottom-4 right-4 z-[9999] max-w-md bg-rose-950/95 border border-rose-500/50 text-rose-100 text-xs px-4 py-3 rounded-xl shadow-2xl flex items-start gap-2.5 animate-fade-in"
+          >
+            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+            <span className="flex-1 leading-relaxed">{actionError}</span>
+            <button
+              type="button"
+              onClick={() => setActionError(null)}
+              aria-label="Tutup pesan error"
+              className="ml-1 text-rose-300 hover:text-white font-bold shrink-0 px-1"
+            >
+              ✕
+            </button>
+          </div>
+        )}
+        <LoginModal
+          onLoginSuccess={async (worker, isSharedDevice) => {
+            AuthSessionService.saveCachedWorker(worker);
+            AuthSessionService.setSharedDeviceMode(isSharedDevice);
+            AuthSessionService.broadcastLogin(worker.id);
+            await loadDataForWorker(worker.id, worker);
+          }}
+        />
+      </>
+    );
+  }
+
   // ── Main render ──
   return (
     <div className="min-h-screen flex flex-col bg-zinc-950 text-zinc-100">
 
-      {/* Error toast */}
-      {error && (
-        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-rose-950/90 border border-rose-500/40 text-rose-200 text-xs px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 shrink-0" />
-          {error}
-          <button onClick={() => setError(null)} className="ml-2 text-rose-400 hover:text-white font-bold">✕</button>
+      {/* Action Error Toast (non-fatal, auto-dismiss 5 detik) */}
+      {actionError && (
+        <div
+          role="alert"
+          className="fixed bottom-4 right-4 z-[9999] max-w-md bg-rose-950/95 border border-rose-500/50 text-rose-100 text-xs px-4 py-3 rounded-xl shadow-2xl flex items-start gap-2.5 animate-fade-in"
+        >
+          <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+          <span className="flex-1 leading-relaxed">{actionError}</span>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            aria-label="Tutup pesan error"
+            className="ml-1 text-rose-300 hover:text-white font-bold shrink-0 px-1"
+          >
+            ✕
+          </button>
         </div>
       )}
 

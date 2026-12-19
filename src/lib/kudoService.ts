@@ -155,14 +155,32 @@ export class KudoService {
       const rewardPoints = SystemConfigService.getConfig().kudoReceivedPoints || 25;
       const senderBonus = SystemConfigService.getConfig().kudoSentPoints || 10;
 
-      // Coba panggil RPC atomik
-      const { data, error } = await supabase.rpc('rpc_send_kudo', {
+      // Coba panggil RPC atomik (dengan p_sender_bonus, fallback ke signature lama bila RPC belum diperbarui)
+      let { data, error } = await supabase.rpc('rpc_send_kudo', {
         p_sender_id: senderId,
         p_receiver_id: receiverId,
         p_category: category,
         p_message: message,
         p_points: rewardPoints,
+        p_sender_bonus: senderBonus,
       });
+
+      if (
+        error &&
+        (error.code === 'PGRST202' ||
+          error.code === '42883' ||
+          /p_sender_bonus|Could not find the function/i.test(error.message || ''))
+      ) {
+        const legacyRes = await supabase.rpc('rpc_send_kudo', {
+          p_sender_id: senderId,
+          p_receiver_id: receiverId,
+          p_category: category,
+          p_message: message,
+          p_points: rewardPoints,
+        });
+        data = legacyRes.data;
+        error = legacyRes.error;
+      }
 
       if (!error && data) {
         const result = data as { success: boolean; message: string; sender_bonus?: number };
@@ -174,12 +192,12 @@ export class KudoService {
         if (typeof window !== 'undefined') {
           window.dispatchEvent(
             new CustomEvent('gappy_points_awarded', {
-              detail: { workerId: receiverId, pointsEarned: rewardPoints },
+              detail: { workerId: receiverId, pointsEarned: rewardPoints, walletType: 'prestige' },
             })
           );
           window.dispatchEvent(
             new CustomEvent('gappy_points_awarded', {
-              detail: { workerId: senderId, pointsEarned: result.sender_bonus ?? senderBonus },
+              detail: { workerId: senderId, pointsEarned: result.sender_bonus ?? senderBonus, walletType: 'prestige' },
             })
           );
         }
@@ -277,12 +295,12 @@ export class KudoService {
       if (typeof window !== 'undefined') {
         window.dispatchEvent(
           new CustomEvent('gappy_points_awarded', {
-            detail: { workerId: receiverId, pointsEarned: rewardPoints },
+            detail: { workerId: receiverId, pointsEarned: rewardPoints, walletType: 'prestige' },
           })
         );
         window.dispatchEvent(
           new CustomEvent('gappy_points_awarded', {
-            detail: { workerId: senderId, pointsEarned: senderBonus },
+            detail: { workerId: senderId, pointsEarned: senderBonus, walletType: 'prestige' },
           })
         );
       }

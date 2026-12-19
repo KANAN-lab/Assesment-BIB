@@ -27,9 +27,15 @@ export const WorkerSioUploadModal: React.FC<WorkerSioUploadModalProps> = ({
   worker,
   onSuccess,
 }) => {
-  const sioRewardPts = SystemConfigService.getConfig().sioRegisteredRewardPoints || 100;
+  const sysCfg = SystemConfigService.getConfig();
+  const sioRegisteredPts = sysCfg.sioRegisteredRewardPoints ?? 100;
+  const sioRenewedPts = sysCfg.sioRenewedRewardPoints ?? 150;
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const imagePreviewRef = useRef<string | null>(null);
 
+  const [existingLicense, setExistingLicense] = useState<MheLicenseEntity | null>(
+    () => LicenseService.getLicenseByWorkerId(worker.id, worker.employeeId) || null
+  );
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [isScanning, setIsScanning] = useState(false);
@@ -53,6 +59,45 @@ export const WorkerSioUploadModal: React.FC<WorkerSioUploadModalProps> = ({
     const today = getTodayWibDateString();
     return formExpiryDate < today;
   }, [formExpiryDate]);
+
+  const isRenewalExtended = useMemo(() => {
+    if (!existingLicense || !formExpiryDate) return false;
+    return formExpiryDate > existingLicense.expiryDate;
+  }, [existingLicense, formExpiryDate]);
+
+  const effectiveRewardPts = useMemo(() => {
+    if (!existingLicense) return sioRegisteredPts;
+    return isRenewalExtended ? sioRenewedPts : 0;
+  }, [existingLicense, isRenewalExtended, sioRegisteredPts, sioRenewedPts]);
+
+  // Sinkronisasi data lisensi terbaru dari Supabase saat modal dibuka
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        await LicenseService.fetchLicensesFromSupabase();
+        if (!cancelled) {
+          const latest = LicenseService.getLicenseByWorkerId(worker.id, worker.employeeId) || null;
+          setExistingLicense(latest);
+        }
+      } catch (err) {
+        console.warn('[WorkerSioUpload] Gagal menyinkronkan SIO dari Supabase:', err);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, worker.id, worker.employeeId]);
+
+  useEffect(() => {
+    return () => {
+      if (imagePreviewRef.current) {
+        URL.revokeObjectURL(imagePreviewRef.current);
+        imagePreviewRef.current = null;
+      }
+    };
+  }, []);
 
   const handleCleanLicenseNumber = () => {
     if (!formLicenseNumber) return;
@@ -96,7 +141,11 @@ export const WorkerSioUploadModal: React.FC<WorkerSioUploadModalProps> = ({
       setScanError(null);
 
       // Create preview object URL
+      if (imagePreviewRef.current) {
+        URL.revokeObjectURL(imagePreviewRef.current);
+      }
       const previewUrl = URL.createObjectURL(file);
+      imagePreviewRef.current = previewUrl;
       setImagePreview(previewUrl);
 
       // Extract SIO using AI Vision
@@ -162,6 +211,14 @@ export const WorkerSioUploadModal: React.FC<WorkerSioUploadModalProps> = ({
       return;
     }
 
+    if (isExpired || formExpiryDate < today) {
+      SwalService.warning(
+        'Lisensi SIO Sudah Kedaluwarsa',
+        `Tanggal habis masa berlaku (${formExpiryDate}) sudah melewati hari ini (${today} WIB). SIO yang kedaluwarsa tidak dapat didaftarkan — silakan unggah SIO yang masih aktif atau hasil perpanjangan terbaru.`
+      );
+      return;
+    }
+
     setIsSaving(true);
     setSaveStatus('Mengunggah berkas ke Google Drive...');
     let gdriveDocumentUrl: string | undefined = undefined;
@@ -176,8 +233,10 @@ export const WorkerSioUploadModal: React.FC<WorkerSioUploadModalProps> = ({
           moduleCategory: 'SIO_MHE',
           customFilename: `SIO_${formLicenseNumber.replace(/[^a-zA-Z0-9]/g, '_')}_${Date.now()}.${fileExt}`,
         });
-        if (uploadRes.directUrl || uploadRes.webViewLink) {
+        if (uploadRes.success && (uploadRes.directUrl || uploadRes.webViewLink)) {
           gdriveDocumentUrl = uploadRes.directUrl || uploadRes.webViewLink;
+        } else {
+          console.warn('[WorkerSioUpload] Unggah ke Google Drive gagal:', uploadRes.error);
         }
       } catch (uploadErr) {
         console.warn('[WorkerSioUpload] Gagal unggah ke Drive:', uploadErr);
@@ -185,25 +244,29 @@ export const WorkerSioUploadModal: React.FC<WorkerSioUploadModalProps> = ({
     }
 
     try {
-      setSaveStatus('Sinkronisasi lisensi ke database K3 & klaim reward...');
-      const rewardPts = sioRewardPts;
+      setSaveStatus('Sinkronisasi lisensi ke database K3...');
 
-      // Check existing license to decide add or update
-      const existingLicense = LicenseService.getLicenseByWorkerId(worker.id) || LicenseService.getLicenseByWorkerId(worker.employeeId);
+      // Pastikan memakai data lisensi terbaru untuk menentukan tambah baru vs perpanjangan
+      const currentExisting =
+        existingLicense || LicenseService.getLicenseByWorkerId(worker.id, worker.employeeId) || null;
+      const isUpdate = Boolean(currentExisting);
+      const isExtendedExpiry = Boolean(currentExisting && formExpiryDate > currentExisting.expiryDate);
+      const rewardPts = isUpdate ? (isExtendedExpiry ? sioRenewedPts : 0) : sioRegisteredPts;
 
       let savedLicense: MheLicenseEntity;
-      if (existingLicense) {
-        savedLicense = LicenseService.updateLicense(existingLicense.id, {
+      if (currentExisting) {
+        const updated = await LicenseService.updateLicense(currentExisting.id, {
           licenseType: formLicenseType,
           licenseNumber: formLicenseNumber.trim().toUpperCase(),
           issuingAuthority: formAuthority.trim(),
           issuedDate: formIssuedDate,
           expiryDate: formExpiryDate,
           notes: formNotes.trim() || 'Diunggah mandiri oleh operator via AI Vision',
-          documentUrl: gdriveDocumentUrl || existingLicense.documentUrl,
-        }) || existingLicense;
+          documentUrl: gdriveDocumentUrl || currentExisting.documentUrl,
+        });
+        savedLicense = updated || currentExisting;
       } else {
-        savedLicense = LicenseService.addLicense({
+        savedLicense = await LicenseService.addLicense({
           workerId: worker.id,
           workerName: worker.name,
           employeeId: worker.employeeId,
@@ -218,14 +281,22 @@ export const WorkerSioUploadModal: React.FC<WorkerSioUploadModalProps> = ({
         });
       }
 
-      // Close modal first and notify parent before showing alert
+      const successTitle = !isUpdate
+        ? 'SIO Berhasil Didaftarkan!'
+        : isExtendedExpiry
+        ? 'Perpanjangan SIO Berhasil Disimpan!'
+        : 'Data SIO Berhasil Diperbarui!';
+
+      const successBody = !isUpdate
+        ? `Selamat! Lisensi ${formLicenseType} atas nama ${worker.name} berhasil terdaftar di sistem K3. Reward daftar baru +${rewardPts} PTS telah diproses ke akun Anda.`
+        : isExtendedExpiry
+        ? `Selamat! Masa berlaku ${formLicenseType} atas nama ${worker.name} berhasil diperpanjang hingga ${formExpiryDate}. Reward perpanjangan +${rewardPts} PTS telah diproses ke akun Anda.`
+        : `Data lisensi ${formLicenseType} atas nama ${worker.name} berhasil diperbarui. Karena tanggal masa berlaku tidak bertambah, tidak ada poin perpanjangan tambahan yang diberikan.`;
+
+      await SwalService.success(successTitle, successBody);
+
       onSuccess?.(savedLicense);
       onClose();
-
-      await SwalService.success(
-        'SIO Berhasil Didaftarkan!',
-        `Selamat! Lisensi ${formLicenseType} atas nama ${worker.name} berhasil terdaftar dan terverifikasi di sistem K3. Reward +${rewardPts} PTS telah ditambahkan ke akun Anda!`
-      );
     } catch (err: any) {
       console.error('[WorkerSioUpload] Gagal simpan lisensi:', err);
       SwalService.error('Gagal Menyimpan SIO', err?.message || 'Terjadi kesalahan sistem saat menyimpan SIO.');
@@ -261,11 +332,17 @@ export const WorkerSioUploadModal: React.FC<WorkerSioUploadModalProps> = ({
             <Truck className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="text-sm sm:text-base font-black text-white flex items-center gap-2">
-              <span>Unggah Lisensi SIO Mandiri</span>
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/30">
-                +{sioRewardPts} PTS
-              </span>
+            <h3 className="text-sm sm:text-base font-black text-white flex items-center gap-2 flex-wrap">
+              <span>{existingLicense ? 'Perbarui / Perpanjang SIO Mandiri' : 'Unggah Lisensi SIO Mandiri'}</span>
+              {effectiveRewardPts > 0 ? (
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/30">
+                  {existingLicense ? `Perpanjangan +${effectiveRewardPts} PTS` : `Daftar Baru +${effectiveRewardPts} PTS`}
+                </span>
+              ) : (
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-zinc-800 text-zinc-400 border border-zinc-700">
+                  Perpanjangan +{sioRenewedPts} PTS (jika tgl berlaku bertambah)
+                </span>
+              )}
             </h3>
             <p className="text-xs text-zinc-400 mt-0.5">
               Operator: <strong className="text-white">{worker.name}</strong> ({worker.employeeId}) [{worker.division}]
@@ -470,14 +547,14 @@ export const WorkerSioUploadModal: React.FC<WorkerSioUploadModalProps> = ({
                     value={formExpiryDate}
                     onChange={(e) => setFormExpiryDate(e.target.value)}
                     className={`w-full bg-zinc-900 border rounded-xl p-2.5 font-bold focus:outline-none ${
-                      isExpired ? 'border-amber-500 text-amber-300' : 'border-zinc-800 text-white focus:border-amber-500'
+                      isExpired ? 'border-rose-500 text-rose-300' : 'border-zinc-800 text-white focus:border-amber-500'
                     }`}
                     required
                   />
                   {isExpired && (
-                    <div className="text-[10px] text-amber-400 font-bold flex items-center gap-1 mt-0.5 animate-pulse">
+                    <div className="text-[10px] text-rose-400 font-bold flex items-center gap-1 mt-0.5">
                       <AlertTriangle className="w-3 h-3 shrink-0" />
-                      <span>Perhatian: Lisensi ini terdeteksi sudah habis masa berlaku</span>
+                      <span>Lisensi sudah kedaluwarsa dan tidak dapat diajukan.</span>
                     </div>
                   )}
                 </div>
@@ -515,7 +592,11 @@ export const WorkerSioUploadModal: React.FC<WorkerSioUploadModalProps> = ({
                   ) : (
                     <>
                       <Check className="w-3.5 h-3.5" />
-                      <span>Simpan & Verifikasi SIO (+{sioRewardPts} PTS)</span>
+                      <span>
+                        {effectiveRewardPts > 0
+                          ? `Simpan & Verifikasi SIO (+${effectiveRewardPts} PTS)`
+                          : 'Simpan Pembaruan Data SIO'}
+                      </span>
                     </>
                   )}
                 </button>

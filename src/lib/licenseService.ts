@@ -177,9 +177,9 @@ export class LicenseService {
   /**
    * Add a new license: saves locally (0ms) and syncs to Supabase mhe_licenses
    */
-  public static addLicense(
+  public static async addLicense(
     data: Omit<MheLicenseEntity, 'id' | 'status' | 'daysRemaining' | 'createdAt' | 'updatedAt'>
-  ): MheLicenseEntity {
+  ): Promise<MheLicenseEntity> {
     const list = this.getAllLicenses();
     const { status, daysRemaining } = this.calculateStatusAndDays(data.expiryDate);
 
@@ -195,9 +195,9 @@ export class LicenseService {
     const updated = [newLicense, ...list];
     this.saveAll(updated);
 
-    // Sync insert to Supabase asynchronously in background
-    Promise.resolve(
-      supabase.from('mhe_licenses').insert({
+    // Sync insert to Supabase (ditunggu bila caller menggunakan await)
+    try {
+      const { error } = await supabase.from('mhe_licenses').insert({
         id: newLicense.id,
         worker_id: data.workerId,
         license_type: data.licenseType,
@@ -209,70 +209,67 @@ export class LicenseService {
         document_url: data.documentUrl || null,
         status: newLicense.status,
         notes: data.notes || null,
-      })
-    ).then(({ error }) => {
+      });
       if (error) {
         console.warn('[LicenseService] Gagal insert ke Supabase mhe_licenses:', error.message);
       }
-    }).catch((err) => {
+    } catch (err) {
       console.warn('[LicenseService] Exception insert Supabase:', err);
-    });
+    }
 
     // Dispatch Notification & Points to Worker
     if (data.workerId) {
       const regReward = SystemConfigService.getConfig().sioRegisteredRewardPoints ?? 100;
 
-      // Award points asynchronously with fallback, audit log, and realtime event
-      (async () => {
-        try {
-          const { error: rpcErr } = await supabase.rpc('increment_worker_points', {
-            p_worker_id: data.workerId,
-            p_points: regReward,
-          });
+      try {
+        const { error: rpcErr } = await supabase.rpc('increment_worker_points', {
+          p_worker_id: data.workerId,
+          p_points: regReward,
+        });
 
-          if (rpcErr) {
-            const { data: w } = await supabase
+        if (rpcErr) {
+          const { data: w } = await supabase
+            .from('workers')
+            .select('id, total_points, prestige_points')
+            .or(`id.eq.${data.workerId},employee_id.eq.${data.workerId}`)
+            .maybeSingle();
+          if (w) {
+            const curTotal = Number(w.total_points || 0);
+            const curPr = Number(w.prestige_points || curTotal);
+            await supabase
               .from('workers')
-              .select('id, total_points, prestige_points')
-              .or(`id.eq.${data.workerId},employee_id.eq.${data.workerId}`)
-              .maybeSingle();
-            if (w) {
-              const curTotal = Number(w.total_points || 0);
-              const curPr = Number(w.prestige_points || curTotal);
-              await supabase
-                .from('workers')
-                .update({
-                  total_points: curTotal + regReward,
-                  prestige_points: curPr + regReward,
-                  updated_at: new Date().toISOString(),
-                })
-                .eq('id', w.id);
-            }
-          }
-
-          try {
-            await supabase.from('activity_log').insert({
-              worker_id: data.workerId,
-              worker_name: data.workerName,
-              action: 'sio_registered',
-              detail: `Registrasi lisensi SIO ${data.licenseType} (${data.licenseNumber}): +${regReward} PTS`,
-            });
-          } catch {}
-
-          if (typeof window !== 'undefined') {
-            window.dispatchEvent(
-              new CustomEvent('gappy_points_awarded', {
-                detail: {
-                  workerId: data.workerId,
-                  pointsEarned: regReward,
-                },
+              .update({
+                total_points: curTotal + regReward,
+                prestige_points: curPr + regReward,
+                updated_at: new Date().toISOString(),
               })
-            );
+              .eq('id', w.id);
           }
-        } catch (e) {
-          console.warn('[LicenseService] Error awarding SIO registration points:', e);
         }
-      })();
+
+        try {
+          await supabase.from('activity_log').insert({
+            worker_id: data.workerId,
+            worker_name: data.workerName,
+            action: 'sio_registered',
+            detail: `Registrasi lisensi SIO ${data.licenseType} (${data.licenseNumber}): +${regReward} PTS`,
+          });
+        } catch {}
+
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(
+            new CustomEvent('gappy_points_awarded', {
+              detail: {
+                workerId: data.workerId,
+                pointsEarned: regReward,
+                walletType: 'prestige',
+              },
+            })
+          );
+        }
+      } catch (e) {
+        console.warn('[LicenseService] Error awarding SIO registration points:', e);
+      }
 
       NotificationEngine.addNotification({
         recipientId: data.workerId,
@@ -298,12 +295,12 @@ export class LicenseService {
   }
 
   /**
-   * Update an existing license and dispatch renewal notification
+   * Update an existing license and dispatch renewal notification only when expiryDate is truly extended
    */
-  public static updateLicense(
+  public static async updateLicense(
     id: string,
     updates: Partial<Omit<MheLicenseEntity, 'id' | 'createdAt' | 'updatedAt'>>
-  ): MheLicenseEntity | null {
+  ): Promise<MheLicenseEntity | null> {
     const list = this.getAllLicenses();
     const index = list.findIndex((l) => l.id === id);
     if (index === -1) return null;
@@ -311,6 +308,12 @@ export class LicenseService {
     const existing = list[index];
     const newExpiry = updates.expiryDate || existing.expiryDate;
     const { status, daysRemaining } = this.calculateStatusAndDays(newExpiry);
+
+    const isExpiryExtended =
+      Boolean(updates.expiryDate) &&
+      !Number.isNaN(new Date(updates.expiryDate!).getTime()) &&
+      !Number.isNaN(new Date(existing.expiryDate).getTime()) &&
+      new Date(updates.expiryDate!).getTime() > new Date(existing.expiryDate).getTime();
 
     const updatedLicense: MheLicenseEntity = {
       ...existing,
@@ -323,9 +326,9 @@ export class LicenseService {
     list[index] = updatedLicense;
     this.saveAll(list);
 
-    // Sync update to Supabase asynchronously in background
-    Promise.resolve(
-      supabase.from('mhe_licenses').update({
+    // Sync update to Supabase (ditunggu bila caller menggunakan await)
+    try {
+      const { error } = await supabase.from('mhe_licenses').update({
         license_type: updatedLicense.licenseType,
         license_number: updatedLicense.licenseNumber,
         sio_category: updatedLicense.licenseType,
@@ -336,70 +339,67 @@ export class LicenseService {
         status: updatedLicense.status,
         notes: updatedLicense.notes || null,
         updated_at: new Date().toISOString(),
-      }).eq('id', id)
-    ).then(({ error }) => {
+      }).eq('id', id);
       if (error) {
         console.warn('[LicenseService] Gagal update ke Supabase mhe_licenses:', error.message);
       }
-    }).catch((err) => {
+    } catch (err) {
       console.warn('[LicenseService] Exception update Supabase:', err);
-    });
+    }
 
-    // Dispatch Renewal Notification & Points to Worker & Supervisor
-    if (updatedLicense.workerId) {
+    // HANYA cairkan poin perpanjangan jika masa berlaku benar-benar diperpanjang (bukan sekadar edit typo/catatan)
+    if (isExpiryExtended && updatedLicense.workerId) {
       const renewReward = SystemConfigService.getConfig().sioRenewedRewardPoints ?? 150;
 
-      // Award renewal points asynchronously with fallback, audit log, and realtime event
-      (async () => {
-        try {
-          const { error: rpcErr } = await supabase.rpc('increment_worker_points', {
-            p_worker_id: updatedLicense.workerId,
-            p_points: renewReward,
-          });
+      try {
+        const { error: rpcErr } = await supabase.rpc('increment_worker_points', {
+          p_worker_id: updatedLicense.workerId,
+          p_points: renewReward,
+        });
 
-          if (rpcErr) {
-            const { data: w } = await supabase
+        if (rpcErr) {
+          const { data: w } = await supabase
+            .from('workers')
+            .select('id, total_points, prestige_points')
+            .or(`id.eq.${updatedLicense.workerId},employee_id.eq.${updatedLicense.workerId}`)
+            .maybeSingle();
+          if (w) {
+            const curTotal = Number(w.total_points || 0);
+            const curPr = Number(w.prestige_points || curTotal);
+            await supabase
               .from('workers')
-              .select('id, total_points, prestige_points')
-              .or(`id.eq.${updatedLicense.workerId},employee_id.eq.${updatedLicense.workerId}`)
-              .maybeSingle();
-            if (w) {
-              const curTotal = Number(w.total_points || 0);
-              const curPr = Number(w.prestige_points || curTotal);
-              await supabase
-                .from('workers')
-                .update({
-                  total_points: curTotal + renewReward,
-                  prestige_points: curPr + renewReward,
-                  updated_at: new Date().toISOString(),
-                })
-                .eq('id', w.id);
-            }
-          }
-
-          try {
-            await supabase.from('activity_log').insert({
-              worker_id: updatedLicense.workerId,
-              worker_name: updatedLicense.workerName,
-              action: 'sio_registered',
-              detail: `Perpanjangan lisensi SIO ${updatedLicense.licenseType} (${updatedLicense.licenseNumber}): +${renewReward} PTS`,
-            });
-          } catch {}
-
-          if (typeof window !== 'undefined') {
-            window.dispatchEvent(
-              new CustomEvent('gappy_points_awarded', {
-                detail: {
-                  workerId: updatedLicense.workerId,
-                  pointsEarned: renewReward,
-                },
+              .update({
+                total_points: curTotal + renewReward,
+                prestige_points: curPr + renewReward,
+                updated_at: new Date().toISOString(),
               })
-            );
+              .eq('id', w.id);
           }
-        } catch (e) {
-          console.warn('[LicenseService] Error awarding SIO renewal points:', e);
         }
-      })();
+
+        try {
+          await supabase.from('activity_log').insert({
+            worker_id: updatedLicense.workerId,
+            worker_name: updatedLicense.workerName,
+            action: 'sio_registered',
+            detail: `Perpanjangan lisensi SIO ${updatedLicense.licenseType} (${updatedLicense.licenseNumber}): +${renewReward} PTS`,
+          });
+        } catch {}
+
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(
+            new CustomEvent('gappy_points_awarded', {
+              detail: {
+                workerId: updatedLicense.workerId,
+                pointsEarned: renewReward,
+                walletType: 'prestige',
+              },
+            })
+          );
+        }
+      } catch (e) {
+        console.warn('[LicenseService] Error awarding SIO renewal points:', e);
+      }
 
       NotificationEngine.addNotification({
         recipientId: updatedLicense.workerId,

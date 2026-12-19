@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Plus, Building2, UserPlus, ChevronDown, CheckCircle2 } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Plus, Building2, UserPlus, ChevronDown, Trash2 } from 'lucide-react';
 import { DivisionEntity } from '../../domain/DivisionEntity';
 import { RoleEntity } from '../../domain/RoleEntity';
 
@@ -7,7 +7,9 @@ interface AdminMasterDataPanelProps {
   divisions: DivisionEntity[];
   roles: RoleEntity[];
   onAddDivision: (div: DivisionEntity) => void;
+  onDeleteDivision?: (divisionId: string) => void;
   onAddRole: (role: RoleEntity) => void;
+  onDeleteRole?: (roleId: string) => void;
   showToast: (msg: string) => void;
   initialSubTab?: 'divisions' | 'roles';
 }
@@ -16,7 +18,9 @@ export const AdminMasterDataPanel: React.FC<AdminMasterDataPanelProps> = ({
   divisions,
   roles,
   onAddDivision,
+  onDeleteDivision,
   onAddRole,
+  onDeleteRole,
   showToast,
   initialSubTab = 'divisions',
 }) => {
@@ -30,6 +34,16 @@ export const AdminMasterDataPanel: React.FC<AdminMasterDataPanelProps> = ({
   const [newRoleName, setNewRoleName] = useState('');
   const [newRoleDivCode, setNewRoleDivCode] = useState(divisions[0]?.code ?? 'WFG');
   const [newRoleDesc, setNewRoleDesc] = useState('');
+
+  useEffect(() => {
+    setActiveSubTab(initialSubTab);
+  }, [initialSubTab]);
+
+  useEffect(() => {
+    if (divisions.length > 0 && !divisions.some((d) => d.code === newRoleDivCode)) {
+      setNewRoleDivCode(divisions[0].code);
+    }
+  }, [divisions, newRoleDivCode]);
 
   const handleAddDivision = (e: React.FormEvent) => {
     e.preventDefault();
@@ -166,10 +180,24 @@ export const AdminMasterDataPanel: React.FC<AdminMasterDataPanelProps> = ({
                   <div className="w-9 h-9 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center shrink-0">
                     <span className="font-black text-emerald-400 text-[10px] leading-tight text-center">{d.code}</span>
                   </div>
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <h4 className="font-bold text-white text-xs">{d.code}</h4>
                     <p className="text-[11px] text-zinc-400 truncate">{d.description || d.name || 'Divisi Logistik Operasional'}</p>
                   </div>
+                  {onDeleteDivision && divisions.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!window.confirm(`Hapus divisi ${d.code} dari daftar Master Divisi?`)) return;
+                        onDeleteDivision(d.id);
+                        showToast(`Divisi ${d.code} dihapus.`);
+                      }}
+                      title={`Hapus divisi ${d.code}`}
+                      className="p-1.5 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 transition shrink-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
@@ -284,6 +312,20 @@ export const AdminMasterDataPanel: React.FC<AdminMasterDataPanelProps> = ({
                       </div>
                       <p className="text-[11px] text-zinc-400 mt-0.5 truncate">{r.description || 'Peran operasional tim logistik'}</p>
                     </div>
+                    {onDeleteRole && roles.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!window.confirm(`Hapus role "${r.name}" dari daftar Master Role?`)) return;
+                          onDeleteRole(r.id);
+                          showToast(`Role "${r.name}" dihapus.`);
+                        }}
+                        title={`Hapus role ${r.name}`}
+                        className="p-1.5 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 transition shrink-0"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 );
               })}

@@ -8,6 +8,7 @@ import {
 import { WorkerProfile, CompetencyItem, RewardItem, ActivityLog } from '../types/assessment';
 import { DivisionEntity } from '../domain/DivisionEntity';
 import { RoleEntity } from '../domain/RoleEntity';
+import { supabase } from '../lib/supabaseClient';
 import { fetchActivityLog } from '../lib/supabaseService';
 import matrixData from '../data/matrixData.json';
 import { SkeletonLoader } from './SkeletonLoader';
@@ -85,6 +86,63 @@ interface AdminConsoleProps {
   onWorkersUpdated?: () => void;
 }
 
+const MASTER_DIVISIONS_KEY = 'bib_master_divisions_v1';
+const MASTER_ROLES_KEY = 'bib_master_roles_v1';
+
+function hydrateDivisions(raw: unknown): DivisionEntity[] | null {
+  if (!Array.isArray(raw) || raw.length === 0) return null;
+  const list = raw
+    .filter((d): d is Record<string, any> => Boolean(d && typeof d === 'object' && d.code))
+    .map(
+      (d) =>
+        new DivisionEntity(
+          String(d.id || `div-${String(d.code).toLowerCase()}`),
+          String(d.name || d.code),
+          String(d.code).toUpperCase(),
+          String(d.description || '')
+        )
+    );
+  return list.length > 0 ? list : null;
+}
+
+function hydrateRoles(raw: unknown): RoleEntity[] | null {
+  if (!Array.isArray(raw) || raw.length === 0) return null;
+  const list = raw
+    .filter((r): r is Record<string, any> => Boolean(r && typeof r === 'object' && r.name))
+    .map(
+      (r) =>
+        new RoleEntity(
+          String(r.id || `role-${Date.now()}`),
+          String(r.name),
+          String(r.divisionCode || 'WFG'),
+          String(r.description || '')
+        )
+    );
+  return list.length > 0 ? list : null;
+}
+
+function loadCachedDivisions(): DivisionEntity[] {
+  try {
+    const raw = localStorage.getItem(MASTER_DIVISIONS_KEY);
+    if (raw) {
+      const hydrated = hydrateDivisions(JSON.parse(raw));
+      if (hydrated) return hydrated;
+    }
+  } catch {}
+  return DivisionEntity.createDefaultDivisions();
+}
+
+function loadCachedRoles(): RoleEntity[] {
+  try {
+    const raw = localStorage.getItem(MASTER_ROLES_KEY);
+    if (raw) {
+      const hydrated = hydrateRoles(JSON.parse(raw));
+      if (hydrated) return hydrated;
+    }
+  } catch {}
+  return RoleEntity.createDefaultRoles();
+}
+
 export const AdminConsole: React.FC<AdminConsoleProps> = ({
   workers,
   currentAdminId,
@@ -100,9 +158,56 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   const [activeTab, setActiveTab] = useState<AdminTab>('workers');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
-  // Master Data State
-  const [divisions, setDivisions] = useState<DivisionEntity[]>(DivisionEntity.createDefaultDivisions());
-  const [roles, setRoles] = useState<RoleEntity[]>(RoleEntity.createDefaultRoles());
+  // Master Data State (hydrated from localStorage cache & synced with Supabase system_settings)
+  const [divisions, setDivisions] = useState<DivisionEntity[]>(loadCachedDivisions);
+  const [roles, setRoles] = useState<RoleEntity[]>(loadCachedRoles);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const { data, error } = await supabase
+          .from('system_settings')
+          .select('key, value')
+          .in('key', [MASTER_DIVISIONS_KEY, MASTER_ROLES_KEY]);
+        if (error || !data || cancelled) return;
+
+        for (const row of data) {
+          if (!row?.value) continue;
+          try {
+            const parsed = typeof row.value === 'string' ? JSON.parse(row.value) : row.value;
+            if (row.key === MASTER_DIVISIONS_KEY) {
+              const hydrated = hydrateDivisions(parsed);
+              if (hydrated && !cancelled) {
+                setDivisions(hydrated);
+                try {
+                  localStorage.setItem(MASTER_DIVISIONS_KEY, JSON.stringify(hydrated.map((d) => d.toJSON())));
+                } catch {}
+              }
+            } else if (row.key === MASTER_ROLES_KEY) {
+              const hydrated = hydrateRoles(parsed);
+              if (hydrated && !cancelled) {
+                setRoles(hydrated);
+                try {
+                  localStorage.setItem(
+                    MASTER_ROLES_KEY,
+                    JSON.stringify(hydrated.map((r) => ({ id: r.id, name: r.name, divisionCode: r.divisionCode, description: r.description })))
+                  );
+                } catch {}
+              }
+            }
+          } catch (parseErr) {
+            console.warn(`[AdminConsole] Gagal parse ${row.key} dari system_settings:`, parseErr);
+          }
+        }
+      } catch (err) {
+        console.warn('[AdminConsole] Gagal memuat Master Divisi/Role dari Supabase:', err);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const competencyItems: CompetencyItem[] = matrixData.competencyMatrix;
   const pendingSupervisors = useMemo(() => workers.filter((w) => w.status === 'pending_approval'), [workers]);
@@ -131,12 +236,80 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     setTimeout(() => setToastMsg(null), 3000);
   };
 
+  const persistDivisions = async (next: DivisionEntity[]) => {
+    const serialized = JSON.stringify(next.map((d) => d.toJSON()));
+    try {
+      localStorage.setItem(MASTER_DIVISIONS_KEY, serialized);
+    } catch {}
+    try {
+      const { error } = await supabase.from('system_settings').upsert(
+        {
+          key: MASTER_DIVISIONS_KEY,
+          value: serialized,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'key' }
+      );
+      if (error) {
+        console.warn('[AdminConsole] Gagal menyimpan Master Divisi ke Supabase:', error.message);
+        showToast('Master Divisi tersimpan lokal, namun gagal sinkron ke server.');
+      }
+    } catch (err) {
+      console.warn('[AdminConsole] Exception simpan Master Divisi:', err);
+    }
+  };
+
+  const persistRoles = async (next: RoleEntity[]) => {
+    const serialized = JSON.stringify(
+      next.map((r) => ({ id: r.id, name: r.name, divisionCode: r.divisionCode, description: r.description }))
+    );
+    try {
+      localStorage.setItem(MASTER_ROLES_KEY, serialized);
+    } catch {}
+    try {
+      const { error } = await supabase.from('system_settings').upsert(
+        {
+          key: MASTER_ROLES_KEY,
+          value: serialized,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'key' }
+      );
+      if (error) {
+        console.warn('[AdminConsole] Gagal menyimpan Master Role ke Supabase:', error.message);
+        showToast('Master Role tersimpan lokal, namun gagal sinkron ke server.');
+      }
+    } catch (err) {
+      console.warn('[AdminConsole] Exception simpan Master Role:', err);
+    }
+  };
+
   const handleAddDivision = (newDiv: DivisionEntity) => {
-    setDivisions((prev) => [...prev, newDiv]);
+    if (divisions.some((d) => d.code === newDiv.code)) return;
+    const next = [...divisions, newDiv];
+    setDivisions(next);
+    void persistDivisions(next);
+  };
+
+  const handleDeleteDivision = (divisionId: string) => {
+    const next = divisions.filter((d) => d.id !== divisionId);
+    if (next.length === 0 || next.length === divisions.length) return;
+    setDivisions(next);
+    void persistDivisions(next);
   };
 
   const handleAddRole = (newRole: RoleEntity) => {
-    setRoles((prev) => [...prev, newRole]);
+    if (roles.some((r) => r.name.toLowerCase() === newRole.name.toLowerCase())) return;
+    const next = [...roles, newRole];
+    setRoles(next);
+    void persistRoles(next);
+  };
+
+  const handleDeleteRole = (roleId: string) => {
+    const next = roles.filter((r) => r.id !== roleId);
+    if (next.length === roles.length) return;
+    setRoles(next);
+    void persistRoles(next);
   };
 
   interface AdminTabItem {
@@ -414,7 +587,9 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
             divisions={divisions}
             roles={roles}
             onAddDivision={handleAddDivision}
+            onDeleteDivision={handleDeleteDivision}
             onAddRole={handleAddRole}
+            onDeleteRole={handleDeleteRole}
             showToast={showToast}
             initialSubTab="divisions"
           />
@@ -425,7 +600,9 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
             divisions={divisions}
             roles={roles}
             onAddDivision={handleAddDivision}
+            onDeleteDivision={handleDeleteDivision}
             onAddRole={handleAddRole}
+            onDeleteRole={handleDeleteRole}
             showToast={showToast}
             initialSubTab="roles"
           />

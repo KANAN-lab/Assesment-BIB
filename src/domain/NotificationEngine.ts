@@ -524,6 +524,40 @@ export class NotificationEngine {
     }
   }
 
+  public static async fetchRoutingPolicyFromRemote(): Promise<NotificationRoutingPolicy> {
+    try {
+      const { data, error } = await supabase
+        .from('system_settings')
+        .select('value')
+        .eq('key', this.POLICY_KEY)
+        .maybeSingle();
+
+      if (!error && data?.value) {
+        const parsed = typeof data.value === 'string' ? JSON.parse(data.value) : data.value;
+        if (parsed && Array.isArray(parsed.categories)) {
+          const mergedCategories = DEFAULT_NOTIFICATION_ROUTING_POLICY.categories.map((defCat) => {
+            const existing = parsed.categories.find((c: any) => c.type === defCat.type);
+            return existing ? { ...defCat, ...existing } : defCat;
+          });
+          const mergedPolicy: NotificationRoutingPolicy = {
+            adminMonitorAll: parsed.adminMonitorAll ?? false,
+            categories: mergedCategories,
+          };
+          try {
+            localStorage.setItem(this.POLICY_KEY, JSON.stringify(mergedPolicy));
+          } catch {
+            // Ignore storage quota errors
+          }
+          this.notifyUpdate();
+          return mergedPolicy;
+        }
+      }
+    } catch (err) {
+      console.warn('[NotificationEngine] Gagal memuat kebijakan notifikasi remote, gunakan cache lokal:', err);
+    }
+    return this.getRoutingPolicy();
+  }
+
   public static saveRoutingPolicy(policy: NotificationRoutingPolicy): void {
     try {
       localStorage.setItem(this.POLICY_KEY, JSON.stringify(policy));
@@ -531,6 +565,18 @@ export class NotificationEngine {
     } catch (err) {
       console.error('[NotificationEngine] Gagal menyimpan kebijakan notifikasi:', err);
     }
+
+    // Sinkronisasi non-blocking ke Supabase agar kebijakan Admin berlaku lintas perangkat
+    this.executeRemote(async () => {
+      await supabase.from('system_settings').upsert(
+        {
+          key: this.POLICY_KEY,
+          value: JSON.stringify(policy),
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'key' }
+      );
+    });
   }
 
   public static resetRoutingPolicy(): NotificationRoutingPolicy {

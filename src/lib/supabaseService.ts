@@ -489,7 +489,14 @@ export async function completeWorkerChecklist(
   if (typeof window !== 'undefined' && pointsEarned > 0) {
     window.dispatchEvent(
       new CustomEvent('gappy_points_awarded', {
-        detail: { workerId, pointsEarned },
+        detail: {
+          workerId,
+          pointsEarned,
+          newTotalPoints,
+          newOperationalPoints: newOperational,
+          operationalPoints: newOperational,
+          walletType: 'operational',
+        },
       })
     );
   }
@@ -860,30 +867,50 @@ export async function updateRedemptionStatus(
   }
 
   // Multi-stage status: 'processing' atau 'ready_for_pickup'
-  // Disimpan langsung ke kolom status tabel redemption_history di Supabase (Constraint DB telah diupdate)
-  const { error: updateErr } = await supabase
+  // Disimpan langsung ke kolom status tabel redemption_history di Supabase (kompatibel migrasi Fase 2)
+  const { data: updatedRow, error: updateErr } = await supabase
     .from('redemption_history')
     .update({ status: newStatus })
-    .eq('id', redemptionId);
+    .eq('id', redemptionId)
+    .select('id, status')
+    .maybeSingle();
 
   if (updateErr) {
-    console.warn('[updateRedemptionStatus] Supabase direct update note:', updateErr.message);
+    console.warn('[updateRedemptionStatus] Supabase direct update note (menggunakan fallback cache lokal):', updateErr.message);
   }
 
   if (typeof window !== 'undefined') {
-    localStorage.setItem(`gappy_reward_stage_${redemptionId}`, newStatus);
+    try {
+      if (newStatus === 'processing' || newStatus === 'ready_for_pickup') {
+        localStorage.setItem(`gappy_reward_stage_${redemptionId}`, newStatus);
+      } else {
+        localStorage.removeItem(`gappy_reward_stage_${redemptionId}`);
+      }
+    } catch {}
     window.dispatchEvent(
       new CustomEvent('gappy_redemption_stage_updated', {
-        detail: { redemptionId, status: newStatus },
+        detail: {
+          redemptionId,
+          status: updatedRow?.status || newStatus,
+        },
       })
     );
   }
 
-  const { data: record } = await supabase
+  let { data: record } = await supabase
     .from('redemption_history')
     .select('id, worker_id, item_title, redemption_code, worker:workers!worker_id(name)')
     .eq('id', redemptionId)
     .maybeSingle();
+
+  if (!record) {
+    const fallbackRec = await supabase
+      .from('redemption_history')
+      .select('id, worker_id, item_title, redemption_code')
+      .eq('id', redemptionId)
+      .maybeSingle();
+    record = fallbackRec.data as any;
+  }
 
   // Notifikasi instan ke pekerja
   if (record?.worker_id) {
@@ -2396,6 +2423,30 @@ export async function updateIncidentCapaAndStatus(
     pointsAwarded = true;
   }
 
+  // Helper lookup worker sequential yang 100% aman PostgREST
+  const lookupWorkerByIdentifier = async (identifier: string): Promise<any | null> => {
+    const res1 = await supabase.from('workers').select(PUBLIC_WORKER_FIELDS).eq('id', identifier).maybeSingle();
+    if (res1.data) return res1.data;
+    const res2 = await supabase.from('workers').select(PUBLIC_WORKER_FIELDS).eq('employee_id', identifier).maybeSingle();
+    if (res2.data) return res2.data;
+    const res3 = await supabase.from('workers').select(PUBLIC_WORKER_FIELDS).eq('name', identifier).maybeSingle();
+    return res3.data || null;
+  };
+
+  // Baca total_points sebelum UPDATE incident_reports untuk mendeteksi trigger DB trg_incident_reports_award_points
+  let workerBefore: any = null;
+  let pointsBefore: number | null = null;
+  if (pointsAwarded && targetWorkerId) {
+    try {
+      workerBefore = await lookupWorkerByIdentifier(targetWorkerId);
+      if (workerBefore) {
+        pointsBefore = Number(workerBefore.total_points || 0);
+      }
+    } catch (err: any) {
+      console.warn('[GappyIncidentService] Gagal membaca poin awal worker sebelum update:', err?.message);
+    }
+  }
+
   const { error } = await supabase
     .from('incident_reports')
     .update(updatePayload)
@@ -2407,8 +2458,9 @@ export async function updateIncidentCapaAndStatus(
   }
 
   let finalNewPoints = 0;
+  let actualPointsEarned = 0;
 
-  // 3. Tambahkan poin reward ke akun worker pelapor berdasarkan konfigurasi sistem dinamis
+  // 3. Verifikasi penambahan poin reward (anti-double-award bila trigger DB sudah menambah poin)
   if (pointsAwarded && targetWorkerId) {
     try {
       const cfg = SystemConfigService.getConfig();
@@ -2416,89 +2468,124 @@ export async function updateIncidentCapaAndStatus(
         ? cfg.nearMissRewardPoints
         : cfg.incidentValidRewardPoints;
 
-      console.log(`⚡ [GappyIncidentService] Memproses penambahan +${pointsToAward} PTS untuk Worker ID/NIP: ${targetWorkerId}`);
+      const workerAfter = workerBefore?.id
+        ? (await supabase.from('workers').select(PUBLIC_WORKER_FIELDS).eq('id', workerBefore.id).maybeSingle()).data || await lookupWorkerByIdentifier(targetWorkerId)
+        : await lookupWorkerByIdentifier(targetWorkerId);
 
-      // a. Coba panggil RPC increment_worker_points
-      let rpcSuccess = false;
-      try {
-        const { error: rpcErr } = await supabase.rpc('increment_worker_points', {
-          p_worker_id: targetWorkerId,
-          p_points: pointsToAward,
-        });
-        if (!rpcErr) {
-          rpcSuccess = true;
-        }
-      } catch (err: any) {
-        console.warn('RPC increment_worker_points fallback:', err?.message);
-      }
+      if (workerAfter) {
+        const pointsAfterUpdate = Number(workerAfter.total_points || 0);
+        const currentPrAfter = Number(workerAfter.prestige_points ?? pointsAfterUpdate);
+        const triggerDelta = pointsBefore !== null ? (pointsAfterUpdate - pointsBefore) : 0;
 
-      // b. Pencarian worker sequential yang 100% aman PostgREST
-      let worker: any = null;
+        let newTotalPoints = pointsAfterUpdate;
+        let newPrestigePoints = currentPrAfter;
 
-      // Lookup 1: eq id
-      const res1 = await supabase.from('workers').select(PUBLIC_WORKER_FIELDS).eq('id', targetWorkerId).maybeSingle();
-      worker = res1.data;
-
-      // Lookup 2: eq employee_id (NIP)
-      if (!worker) {
-        const res2 = await supabase.from('workers').select(PUBLIC_WORKER_FIELDS).eq('employee_id', targetWorkerId).maybeSingle();
-        worker = res2.data;
-      }
-
-      // Lookup 3: eq name
-      if (!worker) {
-        const res3 = await supabase.from('workers').select(PUBLIC_WORKER_FIELDS).eq('name', targetWorkerId).maybeSingle();
-        worker = res3.data;
-      }
-
-      if (worker) {
-        const currentPts = Number(worker.total_points || 0);
-        let newTotalPoints = currentPts;
-
-        if (!rpcSuccess) {
-          // Fallback: Jika RPC gagal, lakukan penambahan poin secara langsung
-          newTotalPoints = currentPts + pointsToAward;
+        if (triggerDelta > 0) {
+          // Trigger DB trg_incident_reports_award_points sudah menambahkan poin — hindari double-award!
+          actualPointsEarned = triggerDelta;
           const newTier = WorkerEntity.calculateTier(newTotalPoints);
-
-          console.log(`✅ [GappyIncidentService] Fallback manual: Worker ${worker.name}. Poin: ${currentPts} PTS ➔ ${newTotalPoints} PTS`);
-
-          const { error: updErr } = await supabase
-            .from('workers')
-            .update({
-              total_points: newTotalPoints,
-              tier: newTier,
-              updated_at: new Date().toISOString(),
-            })
-            .eq('id', worker.id);
-
-          if (updErr && worker.employee_id) {
+          if (newTier !== workerAfter.tier) {
             await supabase
               .from('workers')
               .update({
-                total_points: newTotalPoints,
                 tier: newTier,
                 updated_at: new Date().toISOString(),
               })
-              .eq('employee_id', worker.employee_id);
+              .eq('id', workerAfter.id);
           }
+          console.log(`✅ [GappyIncidentService] Trigger DB sudah mengkreditkan +${triggerDelta} PTS untuk ${workerAfter.name} (total: ${newTotalPoints} PTS).`);
         } else {
-          // RPC sudah berhasil mengkreditkan poin, sinkronkan tier jika naik
-          const newTier = WorkerEntity.calculateTier(currentPts);
-          await supabase
-            .from('workers')
-            .update({
-              tier: newTier,
-              updated_at: new Date().toISOString(),
-            })
-            .eq('id', worker.id);
+          // Trigger tidak aktif / tidak menambah poin — lakukan penambahan via RPC dengan fallback manual
+          console.log(`⚡ [GappyIncidentService] Memproses penambahan +${pointsToAward} PTS untuk Worker ID/NIP: ${workerAfter.id}`);
+          actualPointsEarned = pointsToAward;
+
+          let rpcSuccess = false;
+          try {
+            const { error: rpcErr } = await supabase.rpc('increment_worker_points', {
+              p_worker_id: workerAfter.id,
+              p_points: pointsToAward,
+            });
+            if (!rpcErr) {
+              rpcSuccess = true;
+            }
+          } catch (err: any) {
+            console.warn('RPC increment_worker_points fallback:', err?.message);
+          }
+
+          if (!rpcSuccess) {
+            // Fallback manual: tambahkan total_points & prestige_points sekaligus
+            newTotalPoints = pointsAfterUpdate + pointsToAward;
+            newPrestigePoints = currentPrAfter + pointsToAward;
+            const newTier = WorkerEntity.calculateTier(newTotalPoints);
+
+            console.log(`✅ [GappyIncidentService] Fallback manual: Worker ${workerAfter.name}. Poin: ${pointsAfterUpdate} PTS ➔ ${newTotalPoints} PTS`);
+
+            const { error: updErr } = await supabase
+              .from('workers')
+              .update({
+                total_points: newTotalPoints,
+                prestige_points: newPrestigePoints,
+                tier: newTier,
+                updated_at: new Date().toISOString(),
+              })
+              .eq('id', workerAfter.id);
+
+            if (updErr && workerAfter.employee_id) {
+              await supabase
+                .from('workers')
+                .update({
+                  total_points: newTotalPoints,
+                  prestige_points: newPrestigePoints,
+                  tier: newTier,
+                  updated_at: new Date().toISOString(),
+                })
+                .eq('employee_id', workerAfter.employee_id);
+            }
+          } else {
+            // RPC berhasil mengkreditkan poin, baca ulang saldo terbaru & sinkronkan tier
+            const refreshed = (await supabase.from('workers').select('total_points, prestige_points, tier').eq('id', workerAfter.id).maybeSingle()).data;
+            newTotalPoints = refreshed ? Number(refreshed.total_points || 0) : (pointsAfterUpdate + pointsToAward);
+            newPrestigePoints = refreshed ? Number(refreshed.prestige_points ?? newTotalPoints) : (currentPrAfter + pointsToAward);
+            const newTier = WorkerEntity.calculateTier(newTotalPoints);
+            if (newTier !== (refreshed?.tier ?? workerAfter.tier)) {
+              await supabase
+                .from('workers')
+                .update({
+                  tier: newTier,
+                  updated_at: new Date().toISOString(),
+                })
+                .eq('id', workerAfter.id);
+            }
+          }
         }
 
         finalNewPoints = newTotalPoints;
 
+        // Catat ke activity_log audit trail
+        try {
+          await supabase.from('activity_log').insert({
+            worker_id: workerAfter.id,
+            worker_name: workerAfter.name,
+            action: 'incident_verified',
+            detail: `Verifikasi laporan ${incidentRow?.incident_type === 'near_miss' ? 'Near-Miss' : 'Insiden K3'} (${payload.status}): +${actualPointsEarned} PTS`,
+          });
+        } catch (logErr) {
+          console.warn('[GappyIncidentService] Gagal mencatat activity_log incident_verified:', logErr);
+        }
+
         // Trigger real-time UI refresh pada React memory
-        window.dispatchEvent(new CustomEvent('gappy_points_awarded', {
-          detail: { workerId: worker.id, employeeId: worker.employee_id, newTotalPoints, pointsEarned: pointsToAward }
-        }));
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('gappy_points_awarded', {
+            detail: {
+              workerId: workerAfter.id,
+              employeeId: workerAfter.employee_id,
+              newTotalPoints,
+              newPrestigePoints,
+              pointsEarned: actualPointsEarned,
+              walletType: 'prestige',
+            }
+          }));
+        }
       } else {
         console.warn(`⚠️ [GappyIncidentService] Worker dengan identifier "${targetWorkerId}" tidak ditemukan di database Supabase.`);
       }
@@ -2525,7 +2612,7 @@ export async function updateIncidentCapaAndStatus(
     newHistoryItem,
   });
 
-  return { pointsAwarded, workerId: targetWorkerId, pointsEarned: pointsAwarded ? 50 : 0, newTotalPoints: finalNewPoints };
+  return { pointsAwarded, workerId: targetWorkerId, pointsEarned: pointsAwarded ? actualPointsEarned : 0, newTotalPoints: finalNewPoints };
 }
 
 export async function updateIncidentStatus(

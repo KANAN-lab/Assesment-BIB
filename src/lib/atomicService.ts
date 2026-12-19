@@ -56,12 +56,25 @@ export class AtomicTransactionManager {
         redisCache.invalidatePattern('reward:*');
 
         const pointsSpent = Number(rpcData.points_spent || 0);
+        const deductedOperational =
+          rpcData.deducted_operational !== undefined && rpcData.deducted_operational !== null
+            ? Number(rpcData.deducted_operational)
+            : undefined;
+        const deductedPrestige =
+          rpcData.deducted_prestige !== undefined && rpcData.deducted_prestige !== null
+            ? Number(rpcData.deducted_prestige)
+            : undefined;
+        const remainingPoints = Number(rpcData.remaining_points ?? 0);
+
         if (typeof window !== 'undefined' && pointsSpent > 0) {
           window.dispatchEvent(
             new CustomEvent('gappy_points_awarded', {
               detail: {
                 workerId,
                 pointsEarned: -pointsSpent,
+                newTotalPoints: remainingPoints,
+                deductedOperational,
+                deductedPrestige,
               },
             })
           );
@@ -72,8 +85,10 @@ export class AtomicTransactionManager {
           id: rpcData.id,
           redemptionCode: rpcData.voucher_code || rpcData.redemption_code,
           voucherCode: rpcData.voucher_code || rpcData.redemption_code,
-          pointsSpent: rpcData.points_spent,
-          remainingPoints: rpcData.remaining_points,
+          pointsSpent,
+          deductedOperational,
+          deductedPrestige,
+          remainingPoints,
           remainingStock: rpcData.remaining_stock,
           status: rpcData.status || 'pending',
           expiryDate: rpcData.expiry_date,
@@ -219,6 +234,10 @@ export class AtomicTransactionManager {
             workerId,
             pointsEarned: -reward.points_required,
             newTotalPoints: newPoints,
+            newOperationalPoints: newOperational,
+            newPrestigePoints: newPrestige,
+            deductedOperational,
+            deductedPrestige,
           },
         })
       );

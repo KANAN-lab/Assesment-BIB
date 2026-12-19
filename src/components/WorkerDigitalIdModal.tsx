@@ -1,5 +1,6 @@
 import React, { useMemo, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import QRCode from 'qrcode';
 import {
   X,
   QrCode,
@@ -37,22 +38,32 @@ export const WorkerDigitalIdModal: React.FC<WorkerDigitalIdModalProps> = ({
   worker,
 }) => {
   const cardRef = useRef<HTMLDivElement>(null);
+  const qrCanvasRef = useRef<HTMLCanvasElement>(null);
   const [isUploadSioOpen, setIsUploadSioOpen] = React.useState(false);
 
   // State lisensi reaktif
   const [license, setLicense] = React.useState<MheLicenseEntity | undefined>(() =>
-    LicenseService.getLicenseByWorkerId(worker.id) || LicenseService.getLicenseByWorkerId(worker.employeeId)
+    LicenseService.getLicenseByWorkerId(worker.id, worker.employeeId)
   );
 
-  // Re-sync lisensi saat modal dibuka atau ada event pembaruan
+  // Re-sync lisensi dari Supabase saat modal dibuka atau ada event pembaruan
   useEffect(() => {
+    let cancelled = false;
     const updateLic = () => {
-      setLicense(LicenseService.getLicenseByWorkerId(worker.id) || LicenseService.getLicenseByWorkerId(worker.employeeId));
+      if (cancelled) return;
+      setLicense(LicenseService.getLicenseByWorkerId(worker.id, worker.employeeId));
     };
     updateLic();
 
+    if (isOpen) {
+      LicenseService.fetchLicensesFromSupabase()
+        .then(() => updateLic())
+        .catch(() => {});
+    }
+
     window.addEventListener('gappy_licenses_updated', updateLic);
     return () => {
+      cancelled = true;
       window.removeEventListener('gappy_licenses_updated', updateLic);
     };
   }, [worker, isOpen]);
@@ -85,68 +96,28 @@ export const WorkerDigitalIdModal: React.FC<WorkerDigitalIdModalProps> = ({
     return r.includes('forklift') || r.includes('reach truck') || r.includes('timbangan') || r.includes('mhe');
   }, [worker.role]);
 
-  // Generate deterministic 21x21 QR matrix based on worker employee ID
-  const qrMatrix = useMemo(() => {
-    const code = worker.employeeId || worker.id;
-    const matrixSize = 21;
-    const grid: boolean[][] = Array.from({ length: matrixSize }, () =>
-      Array(matrixSize).fill(false)
-    );
+  // Payload QR cocok 100% dengan parser QrBadgeScannerModal (employeeId / worker.id)
+  const qrPayload = useMemo(
+    () => (worker.employeeId || worker.id || '').trim(),
+    [worker.employeeId, worker.id]
+  );
 
-    // 1. Draw 7x7 Position Finder Patterns on (0,0), (14,0), (0,14)
-    const drawFinderPattern = (startRow: number, startCol: number) => {
-      for (let r = 0; r < 7; r++) {
-        for (let c = 0; c < 7; c++) {
-          if (
-            r === 0 || r === 6 || c === 0 || c === 6 || // Outer ring
-            (r >= 2 && r <= 4 && c >= 2 && c <= 4)      // Inner solid 3x3
-          ) {
-            grid[startRow + r][startCol + c] = true;
-          } else {
-            grid[startRow + r][startCol + c] = false;
-          }
-        }
-      }
-    };
+  // Render QR Code asli standar ISO/IEC 18004 menggunakan library qrcode
+  useEffect(() => {
+    if (!isOpen || !qrCanvasRef.current || !qrPayload) return;
 
-    drawFinderPattern(0, 0);
-    drawFinderPattern(0, 14);
-    drawFinderPattern(14, 0);
-
-    // 2. Draw Timing Patterns (row 6 and col 6)
-    for (let i = 8; i < 13; i++) {
-      grid[6][i] = i % 2 === 0;
-      grid[i][6] = i % 2 === 0;
-    }
-
-    // 3. Populate data modules using hash bytes from code
-    let hash = 0;
-    for (let i = 0; i < code.length; i++) {
-      hash = (hash << 5) - hash + code.charCodeAt(i);
-      hash |= 0;
-    }
-
-    let seed = Math.abs(hash) || 7654321;
-    const lcg = () => {
-      seed = (seed * 1664525 + 1013904223) % 4294967296;
-      return seed / 4294967296;
-    };
-
-    for (let r = 0; r < matrixSize; r++) {
-      for (let c = 0; c < matrixSize; c++) {
-        const inFinder1 = r < 8 && c < 8;
-        const inFinder2 = r < 8 && c >= 13;
-        const inFinder3 = r >= 13 && c < 8;
-        const isTiming = (r === 6 && (c < 14 || c > 6)) || (c === 6 && (r < 14 || r > 6));
-
-        if (!inFinder1 && !inFinder2 && !inFinder3 && !isTiming) {
-          grid[r][c] = lcg() > 0.48;
-        }
-      }
-    }
-
-    return grid;
-  }, [worker.employeeId, worker.id]);
+    QRCode.toCanvas(qrCanvasRef.current, qrPayload, {
+      width: 148,
+      margin: 2,
+      errorCorrectionLevel: 'M',
+      color: {
+        dark: '#09090b',
+        light: '#ffffff',
+      },
+    }).catch((err) => {
+      console.warn('[WorkerDigitalIdModal] Gagal merender QR Code:', err);
+    });
+  }, [isOpen, qrPayload]);
 
   const handlePrint = () => {
     window.print();
@@ -237,31 +208,17 @@ export const WorkerDigitalIdModal: React.FC<WorkerDigitalIdModalProps> = ({
               </div>
             </div>
 
-            {/* High-Resolution SVG QR Code Box */}
+            {/* Scannable ISO QR Code Box */}
             <div className="bg-white rounded-xl p-3 flex flex-col items-center justify-center shadow-md">
-              <svg
-                viewBox="0 0 21 21"
-                width={130}
-                height={130}
-                style={{ shapeRendering: 'crispEdges' }}
-              >
-                {qrMatrix.map((row, r) =>
-                  row.map((isDark, c) =>
-                    isDark ? (
-                      <rect
-                        key={`${r}-${c}`}
-                        x={c}
-                        y={r}
-                        width={1}
-                        height={1}
-                        fill="#09090b"
-                      />
-                    ) : null
-                  )
-                )}
-              </svg>
+              <canvas
+                ref={qrCanvasRef}
+                width={148}
+                height={148}
+                aria-label={`QR Code ID ${qrPayload}`}
+                className="block rounded-sm"
+              />
               <div className="text-[10px] font-mono font-bold text-zinc-800 mt-1.5 tracking-wider">
-                {worker.employeeId}
+                {qrPayload}
               </div>
             </div>
 

@@ -19,6 +19,7 @@ import {
 import { KaizenService } from '../lib/kaizenService';
 import { KaizenCategory, KaizenInput } from '../types/kaizen';
 import { uploadFileToGoogleDrive } from '../lib/googleDriveService';
+import { SystemConfigService } from '../domain/SystemConfigService';
 import { Camera, Image as ImageIcon } from 'lucide-react';
 
 interface KaizenSubmissionModalProps {
@@ -88,7 +89,10 @@ export function KaizenSubmissionModal({
   const [safetyPoint, setSafetyPoint] = useState<string>('Eliminasi potensi near-miss manuver MHE');
 
   const [photoFile, setPhotoFile] = useState<File | null>(null);
-  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+  const sysCfg = SystemConfigService.getConfig();
+  const kaizenApprovedPts = sysCfg.kaizenApprovedPoints ?? 150;
+  const kaizenImplementedPts = sysCfg.kaizenImplementedPoints ?? 300;
+  const maxKaizenRewardPts = Math.max(kaizenApprovedPts, kaizenImplementedPts);
   const { submit: idempSubmit, isSubmitting: loading, idempotencyError, clearIdempotencyError } = useIdempotentSubmit({
     workerId: currentWorkerId,
     formType: 'kaizen',
@@ -151,8 +155,10 @@ export function KaizenSubmissionModal({
             moduleCategory: 'Kaizen_Inovasi',
             customFilename: `KAIZEN_${currentWorkerId}_${Date.now()}.jpg`,
           });
-          if (uploadRes.directUrl || uploadRes.webViewLink) {
+          if (uploadRes.success && (uploadRes.directUrl || uploadRes.webViewLink)) {
             uploadedPhotoUrl = uploadRes.directUrl || uploadRes.webViewLink;
+          } else {
+            console.warn('Upload bukti foto Kaizen gagal, foto tidak dilampirkan:', uploadRes.error);
           }
         } catch (err) {
           console.warn('Gagal upload bukti foto Kaizen ke Google Drive:', err);
@@ -209,6 +215,7 @@ export function KaizenSubmissionModal({
           setCurrentCondition('');
           setProposedSolution('');
           setExpectedImpact('');
+          setPhotoFile(null);
           onClose();
           if (onSubmitted) onSubmitted();
         }, 1500);
@@ -496,7 +503,6 @@ export function KaizenSubmissionModal({
                       const file = e.target.files?.[0];
                       if (!file) return;
                       setPhotoFile(file);
-                      setPhotoPreview(URL.createObjectURL(file));
                     }}
                   />
                 </label>
@@ -512,7 +518,17 @@ export function KaizenSubmissionModal({
             <div className="pt-3 border-t border-zinc-800 flex items-center justify-between">
               <p className="text-[11px] text-zinc-500 flex items-center gap-1">
                 <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                <span>Ide disetujui berhak mendapat reward hingga <strong>+500 Poin</strong>!</span>
+                <span>
+                  {kaizenImplementedPts > kaizenApprovedPts ? (
+                    <>
+                      Ide disetujui mendapat <strong>+{kaizenApprovedPts} Poin</strong> (hingga <strong>+{maxKaizenRewardPts} Poin</strong> saat diimplementasikan)!
+                    </>
+                  ) : (
+                    <>
+                      Ide disetujui berhak mendapat reward hingga <strong>+{maxKaizenRewardPts} Poin</strong>!
+                    </>
+                  )}
+                </span>
               </p>
               <div className="flex items-center gap-2">
                 <button

@@ -20,6 +20,7 @@ export const AdminSupervisorApprovalPanel: React.FC<AdminSupervisorApprovalPanel
   showToast,
 }) => {
   const handleSimulation = async () => {
+    if (!import.meta.env.DEV) return;
     const candidate =
       workers.find((w) => !RoleEntity.isOperationalWorker(w.role) && w.role !== 'System Administrator' && w.status !== 'pending_approval') ||
       workers.find((w) => w.role !== 'System Administrator' && w.status !== 'pending_approval');
@@ -80,14 +81,16 @@ export const AdminSupervisorApprovalPanel: React.FC<AdminSupervisorApprovalPanel
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleSimulation}
-          className="px-3 py-1.5 bg-purple-600/20 hover:bg-purple-600/30 text-purple-300 border border-purple-500/30 rounded-xl text-xs font-bold transition flex items-center gap-1.5"
-        >
-          <UserPlus className="w-3.5 h-3.5" />
-          <span>+ Uji Simulasi Permohonan</span>
-        </button>
+        {import.meta.env.DEV && (
+          <button
+            type="button"
+            onClick={handleSimulation}
+            className="px-3 py-1.5 bg-purple-600/20 hover:bg-purple-600/30 text-purple-300 border border-purple-500/30 rounded-xl text-xs font-bold transition flex items-center gap-1.5"
+          >
+            <UserPlus className="w-3.5 h-3.5" />
+            <span>+ Uji Simulasi Permohonan</span>
+          </button>
+        )}
       </div>
 
       {pendingSupervisors.length === 0 ? (

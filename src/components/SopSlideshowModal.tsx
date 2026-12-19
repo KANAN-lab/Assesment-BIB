@@ -26,8 +26,10 @@ import {
   ExternalLink,
   Lock,
 } from 'lucide-react';
+import { GoogleGenerativeAI } from '@google/generative-ai';
 import { SopModule, SopSlide, SopCompletionMeta } from '../types/sop';
 import { formatGoogleDriveImageUrl, getGoogleDriveImageFallbackUrls } from '../lib/googleDriveService';
+import { resolveGeminiApiKey, resolveCandidateModels } from '../lib/geminiService';
 import { SystemConfigService } from '../domain/SystemConfigService';
 import { lazyWithRetry } from '../lib/lazyWithRetry';
 import { SopAssessmentRunner, SopAssessmentResult } from './SopAssessmentRunner';
@@ -217,6 +219,7 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
   const [aiQuestion, setAiQuestion] = useState('');
   const [aiAnswer, setAiAnswer] = useState<string | null>(null);
   const [isAiLoading, setIsAiLoading] = useState(false);
+  const aiRequestIdRef = useRef(0);
   const [isCompleting, setIsCompleting] = useState(false);
 
   // Interactive Simulator States
@@ -468,6 +471,8 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
     setExpandedFaqIndex(null);
     setShowAiExplainer(false);
     setAiAnswer(null);
+    setIsAiLoading(false);
+    aiRequestIdRef.current += 1;
     setSimSuccess(false);
     setSimHint(null);
     setSimShake(false);
@@ -681,16 +686,183 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
     }
   };
 
-  // Ask Gappy AI helper
-  const handleAskGappy = () => {
-    if (!aiQuestion.trim()) return;
-    setIsAiLoading(true);
-    setTimeout(() => {
-      setAiAnswer(
-        `Berdasarkan kaidah ${module.code} (${currentSlide.title}): Hal ini wajib mengutamakan batas aman operasional. Pastikan koordinasi visual dengan pengawas dan patuhi marka keselamatan lantai gudang.`
+  const buildSlideContext = useCallback((mod: SopModule, slide: SopSlide): { contextText: string; summaryPoints: string[] } => {
+    const summaryPoints: string[] = [];
+    const lines: string[] = [
+      `Kode Modul: ${mod.code}`,
+      `Judul Modul: ${mod.title}`,
+      `Kategori: ${mod.category}`,
+      mod.description ? `Deskripsi Modul: ${mod.description}` : '',
+      `Slide Aktif (#${slide.slideNumber || currentSlideIndex + 1}): ${slide.title}`,
+      slide.subtitle ? `Subjudul: ${slide.subtitle}` : '',
+      slide.alertLevel ? `Tingkat Peringatan: ${slide.alertLevel.toUpperCase()}` : '',
+    ].filter(Boolean);
+
+    if (slide.content?.trim()) {
+      lines.push(`Isi Slide: ${slide.content.trim()}`);
+      summaryPoints.push(slide.content.trim());
+    }
+    if (slide.steps && slide.steps.length > 0) {
+      const stepLines = slide.steps.map(
+        (st) => `Langkah ${st.stepNumber}: ${st.title} — ${st.description}${st.keyHighlight ? ` (Sorotan: ${st.keyHighlight})` : ''}`
       );
-      setIsAiLoading(false);
-    }, 700);
+      lines.push(`Langkah Prosedur:\n${stepLines.join('\n')}`);
+      summaryPoints.push(...slide.steps.slice(0, 3).map((st) => `Langkah ${st.stepNumber}: ${st.title} (${st.description})`));
+    }
+    if (slide.dosAndDonts && slide.dosAndDonts.length > 0) {
+      const ddLines = slide.dosAndDonts.map(
+        (dd) => `DO: ${dd.doTitle} (${dd.doText}) | DON'T: ${dd.dontTitle} (${dd.dontText})`
+      );
+      lines.push(`Perbandingan Benar vs Salah:\n${ddLines.join('\n')}`);
+      summaryPoints.push(...slide.dosAndDonts.slice(0, 2).map((dd) => `Lakukan: ${dd.doTitle}; Hindari: ${dd.dontTitle}`));
+    }
+    if (slide.decisionNodes && slide.decisionNodes.length > 0) {
+      const decLines = slide.decisionNodes.map(
+        (dn) => `Jika ${dn.condition} -> ${dn.actionRequired}${dn.responsibleRole ? ` (PIC: ${dn.responsibleRole})` : ''}`
+      );
+      lines.push(`Alur Keputusan:\n${decLines.join('\n')}`);
+      summaryPoints.push(...decLines.slice(0, 2));
+    }
+    if (slide.hotspots && slide.hotspots.length > 0) {
+      const hsLines = slide.hotspots.map((h) => `[${h.status.toUpperCase()}] ${h.label}: ${h.description}`);
+      lines.push(`Titik Inspeksi:\n${hsLines.join('\n')}`);
+      summaryPoints.push(...hsLines.slice(0, 2));
+    }
+    if (slide.faqList && slide.faqList.length > 0) {
+      const faqLines = slide.faqList.map((f) => `Q: ${f.question} | A: ${f.answer}`);
+      lines.push(`FAQ Slide:\n${faqLines.join('\n')}`);
+      summaryPoints.push(...slide.faqList.slice(0, 2).map((f) => `${f.question}: ${f.answer}`));
+    }
+    if (slide.glossaryList && slide.glossaryList.length > 0) {
+      const glLines = slide.glossaryList.map((g) => `${g.term}: ${g.definition}`);
+      lines.push(`Glosarium:\n${glLines.join('\n')}`);
+      summaryPoints.push(...glLines.slice(0, 2));
+    }
+    if (slide.simulatorConfig) {
+      const simInfo = `Tugas Simulasi: ${slide.simulatorConfig.taskInstruction}${slide.simulatorConfig.hintText ? ` (Petunjuk: ${slide.simulatorConfig.hintText})` : ''}`;
+      lines.push(simInfo);
+      summaryPoints.push(simInfo);
+    }
+    if (slide.spotMistakeConfig) {
+      const spotInfo = `Temuan Bahaya: ${slide.spotMistakeConfig.hazardName} — ${slide.spotMistakeConfig.explanation}`;
+      lines.push(spotInfo);
+      summaryPoints.push(spotInfo);
+    }
+    if (slide.documentConfig?.extractedSummaryText) {
+      lines.push(`Ringkasan Dokumen: ${slide.documentConfig.extractedSummaryText}`);
+      summaryPoints.push(slide.documentConfig.extractedSummaryText);
+    }
+
+    return { contextText: lines.join('\n'), summaryPoints };
+  }, [currentSlideIndex]);
+
+  const buildHonestOfflineFallback = useCallback((mod: SopModule, slide: SopSlide, summaryPoints: string[], reason: string): string => {
+    const bullets = summaryPoints.length > 0
+      ? summaryPoints.slice(0, 3).map((pt) => `• ${pt}`).join(' ')
+      : `• Fokus utama slide ini: ${slide.title}${slide.subtitle ? ` — ${slide.subtitle}` : ''}.`;
+    return `${reason} Berikut ringkasan poin aktual dari ${mod.code} (${slide.title}): ${bullets} Jika butuh klarifikasi lapangan lebih lanjut, hubungi Supervisor atau HSE Officer.`;
+  }, []);
+
+  // Ask Gappy AI helper (Gemini live with 12s timeout + honest slide-based fallback)
+  const handleAskGappy = async () => {
+    const question = aiQuestion.trim();
+    if (!question || isAiLoading) return;
+
+    const reqId = ++aiRequestIdRef.current;
+    setIsAiLoading(true);
+    setAiAnswer(null);
+
+    const { contextText, summaryPoints } = buildSlideContext(module, currentSlide);
+
+    try {
+      const apiKey = await resolveGeminiApiKey();
+      if (!apiKey || apiKey.trim().length < 10) {
+        if (aiRequestIdRef.current === reqId) {
+          setAiAnswer(
+            buildHonestOfflineFallback(
+              module,
+              currentSlide,
+              summaryPoints,
+              'Asisten Gappy AI belum aktif karena Gemini API key belum disetel oleh Administrator.'
+            )
+          );
+        }
+        return;
+      }
+
+      const candidateModels = await resolveCandidateModels();
+      const genAI = new GoogleGenerativeAI(apiKey.trim());
+      const prompt = [
+        'Anda adalah Gappy AI, asisten K3 dan SOP operasional gudang logistik PT. Daya Anugrah Mulya.',
+        'Jawab pertanyaan pekerja secara singkat, jelas, praktis, dan akurat dalam Bahasa Indonesia berdasarkan konteks modul SOP berikut. Maksimal 4 kalimat. Jangan mengarang prosedur di luar konteks SOP jika tidak disebutkan.',
+        '',
+        '=== KONTEKS MODUL & SLIDE AKTIF ===',
+        contextText,
+        '',
+        `=== PERTANYAAN PEKERJA ===`,
+        question,
+      ].join('\n');
+
+      const deadline = Date.now() + 12_000;
+      let answerText: string | null = null;
+      let lastError: unknown = null;
+
+      for (const modelName of candidateModels) {
+        const remainingMs = deadline - Date.now();
+        if (remainingMs <= 0) {
+          lastError = new Error('Timeout 12 detik tercapai');
+          break;
+        }
+
+        let timerId: ReturnType<typeof setTimeout> | null = null;
+        try {
+          const model = genAI.getGenerativeModel({ model: modelName });
+          const timeoutPromise = new Promise<never>((_, reject) => {
+            timerId = setTimeout(() => reject(new Error(`Timeout model ${modelName}`)), remainingMs);
+          });
+          const response = await Promise.race([model.generateContent(prompt), timeoutPromise]);
+          const text = response?.response?.text?.()?.trim();
+          if (text) {
+            answerText = text;
+            break;
+          }
+        } catch (err) {
+          lastError = err;
+          console.warn(`[SopSlideshowModal] Gappy AI model ${modelName} gagal:`, err);
+        } finally {
+          if (timerId) clearTimeout(timerId);
+        }
+      }
+
+      if (aiRequestIdRef.current !== reqId) return;
+
+      if (answerText) {
+        setAiAnswer(answerText);
+      } else {
+        const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+        const reason = isOffline
+          ? 'Perangkat sedang offline sehingga Gappy AI tidak dapat dihubungi.'
+          : 'Gappy AI sedang tidak merespons (timeout 12 detik / gangguan layanan).';
+        console.warn('[SopSlideshowModal] Semua model Gemini gagal:', lastError);
+        setAiAnswer(buildHonestOfflineFallback(module, currentSlide, summaryPoints, reason));
+      }
+    } catch (err) {
+      console.warn('[SopSlideshowModal] Gagal memproses Tanya Gappy:', err);
+      if (aiRequestIdRef.current === reqId) {
+        setAiAnswer(
+          buildHonestOfflineFallback(
+            module,
+            currentSlide,
+            summaryPoints,
+            'Layanan Gappy AI tidak dapat diakses saat ini.'
+          )
+        );
+      }
+    } finally {
+      if (aiRequestIdRef.current === reqId) {
+        setIsAiLoading(false);
+      }
+    }
   };
 
   return createPortal(

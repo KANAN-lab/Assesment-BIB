@@ -43,6 +43,136 @@ export class PpeService {
     }
   }
 
+  private static async syncMasterItemToSupabase(item: PpeItemEntity): Promise<void> {
+    try {
+      const lifespanDays = Math.max(1, Math.round((item.standardLifespanMonths || 6) * 30));
+      const updatedAt = item.updatedAt || new Date().toISOString();
+      const notesMeta = JSON.stringify({
+        brand: item.brand || '',
+        stockTotal: item.stockTotal,
+        stockDistributed: item.stockDistributed,
+      });
+
+      const primaryPayload = {
+        id: item.id,
+        name: item.name,
+        category: item.category || 'APD Umum',
+        standard_code: item.standard || item.brand || 'SNI / Standar K3',
+        standard_lifetime_days: lifespanDays,
+        stock_quantity: item.stockAvailable,
+        minimum_stock_threshold: item.minimumStockThreshold ?? 5,
+        unit: item.unit || 'Pcs',
+        notes: notesMeta,
+        updated_at: updatedAt,
+      };
+
+      const { error } = await supabase
+        .from('ppe_items')
+        .upsert(primaryPayload, { onConflict: 'id' });
+
+      if (!error) return;
+
+      // Fallback kompatibilitas bila tabel ppe_items menggunakan skema migrasi Fase 2 (stock_available / standard_lifespan_days)
+      const isSchemaMismatch =
+        error.code === '42703' ||
+        error.code === 'PGRST204' ||
+        /standard_code|stock_quantity|standard_lifetime_days|notes/i.test(error.message || '');
+
+      if (isSchemaMismatch) {
+        const fallbackPayload = {
+          id: item.id,
+          name: item.name,
+          category: item.category || 'APD Umum',
+          unit: item.unit || 'Pcs',
+          stock_available: item.stockAvailable,
+          minimum_stock_threshold: item.minimumStockThreshold ?? 5,
+          standard_lifespan_days: lifespanDays,
+          updated_at: updatedAt,
+        };
+        const { error: fallbackErr } = await supabase
+          .from('ppe_items')
+          .upsert(fallbackPayload, { onConflict: 'id' });
+
+        if (fallbackErr) {
+          console.warn('[PpeService] Gagal sync master APD ke Supabase ppe_items (fallback):', fallbackErr.message);
+        }
+        return;
+      }
+
+      console.warn('[PpeService] Gagal sync master APD ke Supabase ppe_items:', error.message);
+    } catch (err) {
+      console.warn('[PpeService] Exception sync master APD ke Supabase ppe_items:', err);
+    }
+  }
+
+  public static async fetchMasterItemsFromSupabase(): Promise<PpeItemEntity[]> {
+    try {
+      const { data, error } = await supabase
+        .from('ppe_items')
+        .select('*')
+        .order('name', { ascending: true });
+
+      if (error) {
+        console.warn('[PpeService] Gagal fetch master APD dari Supabase:', error.message);
+        return this.getAllMasterItems();
+      }
+
+      const localList = this.getAllMasterItems();
+      if (data && Array.isArray(data)) {
+        const localById = new Map(localList.map((item) => [item.id, item]));
+
+        const remoteList: PpeItemEntity[] = data.map((row: any) => {
+          const localMatch = localById.get(row.id);
+          let parsedMeta: { brand?: string; stockTotal?: number; stockDistributed?: number } = {};
+          if (typeof row.notes === 'string' && row.notes.trim().startsWith('{')) {
+            try {
+              parsedMeta = JSON.parse(row.notes);
+            } catch {}
+          }
+
+          const stockAvailable = Number(row.stock_quantity ?? row.stock_available ?? localMatch?.stockAvailable ?? 0);
+          const stockDistributed = Number(parsedMeta.stockDistributed ?? localMatch?.stockDistributed ?? 0);
+          const stockTotal = Number(
+            parsedMeta.stockTotal ?? localMatch?.stockTotal ?? (stockAvailable + stockDistributed)
+          );
+          const lifespanDays = Number(row.standard_lifetime_days ?? row.standard_lifespan_days ?? 180);
+          const standardLifespanMonths = Math.max(1, Math.round(lifespanDays / 30));
+
+          return {
+            id: row.id,
+            name: row.name || localMatch?.name || 'APD',
+            category: row.category || localMatch?.category || 'APD Umum',
+            brand: parsedMeta.brand || localMatch?.brand || '-',
+            standard: row.standard_code || localMatch?.standard || 'SNI / Standar K3',
+            stockTotal,
+            stockAvailable,
+            stockDistributed,
+            unit: row.unit || localMatch?.unit || 'Pcs',
+            standardLifespanMonths,
+            minimumStockThreshold: Number(row.minimum_stock_threshold ?? localMatch?.minimumStockThreshold ?? 5),
+            createdAt: row.created_at || localMatch?.createdAt || new Date().toISOString(),
+            updatedAt: row.updated_at || localMatch?.updatedAt || new Date().toISOString(),
+          };
+        });
+
+        const remoteIds = new Set(remoteList.map((r) => r.id));
+        const localOnly = localList.filter((l) => !remoteIds.has(l.id));
+
+        // Sinkronkan item lokal yang belum ada di Supabase agar distribusi tidak gagal FK 23503
+        for (const item of localOnly) {
+          void this.syncMasterItemToSupabase(item);
+        }
+
+        const merged = [...remoteList, ...localOnly];
+        this.saveAllMaster(merged);
+        return merged;
+      }
+    } catch (err) {
+      console.warn('[PpeService] Exception fetch master APD dari Supabase:', err);
+    }
+    return this.getAllMasterItems();
+  }
+
   public static addMasterItem(
     data: Omit<PpeItemEntity, 'id' | 'stockDistributed' | 'createdAt' | 'updatedAt'>
   ): PpeItemEntity {
@@ -57,6 +187,7 @@ export class PpeService {
 
     const updated = [newItem, ...list];
     this.saveAllMaster(updated);
+    void this.syncMasterItemToSupabase(newItem);
     return newItem;
   }
 
@@ -77,6 +208,7 @@ export class PpeService {
 
     list[index] = updatedItem;
     this.saveAllMaster(list);
+    void this.syncMasterItemToSupabase(updatedItem);
     return updatedItem;
   }
 
@@ -85,6 +217,19 @@ export class PpeService {
     const filtered = list.filter((item) => item.id !== id);
     if (filtered.length === list.length) return false;
     this.saveAllMaster(filtered);
+
+    supabase
+      .from('ppe_items')
+      .delete()
+      .eq('id', id)
+      .then(({ error }) => {
+        if (error) {
+          console.warn('[PpeService] Gagal hapus master APD di Supabase ppe_items:', error.message);
+        }
+      }, (err) => {
+        console.warn('[PpeService] Exception hapus master APD di Supabase ppe_items:', err);
+      });
+
     return true;
   }
 
@@ -209,24 +354,25 @@ export class PpeService {
     const updated = [newRecord, ...distList];
     this.saveAllDistributions(updated);
 
-    // Simpan ke tabel ppe_distributions Supabase jika online
-    supabase
-      .from('ppe_distributions')
-      .insert({
-        id: newRecord.id,
-        worker_id: newRecord.workerId,
-        worker_name: newRecord.workerName,
-        worker_division: newRecord.division || 'Logistics Operations',
-        ppe_item_id: newRecord.ppeItemId,
-        ppe_item_name: newRecord.ppeName,
-        serial_or_batch_number: newRecord.serialOrBatchNumber || null,
-        distribution_date: newRecord.distributionDate,
-        expected_replacement_date: newRecord.expectedReplacementDate,
-        status: 'active',
-        condition_notes: newRecord.notes || (newRecord.size ? `Ukuran: ${newRecord.size}` : null),
-      })
+    // Pastikan master item sudah ada & stok terbaru tersinkron di ppe_items sebelum insert ppe_distributions (cegah FK 23503)
+    this.syncMasterItemToSupabase(masterItem)
+      .then(() =>
+        supabase.from('ppe_distributions').insert({
+          id: newRecord.id,
+          worker_id: newRecord.workerId,
+          worker_name: newRecord.workerName,
+          worker_division: newRecord.division || 'Logistics Operations',
+          ppe_item_id: newRecord.ppeItemId,
+          ppe_item_name: newRecord.ppeName,
+          serial_or_batch_number: newRecord.serialOrBatchNumber || null,
+          distribution_date: newRecord.distributionDate,
+          expected_replacement_date: newRecord.expectedReplacementDate,
+          status: 'active',
+          condition_notes: newRecord.notes || (newRecord.size ? `Ukuran: ${newRecord.size}` : null),
+        })
+      )
       .then(({ error }) => {
-        if (error) console.info('[PpeService] Supabase ppe_distributions sync info:', error.message);
+        if (error) console.warn('[PpeService] Supabase ppe_distributions sync warning:', error.message);
       }, () => {});
 
     // Catat ke activity_log audit trail
@@ -554,6 +700,9 @@ export class PpeService {
    */
   public static async fetchDistributionsFromSupabase(): Promise<PpeDistributionEntity[]> {
     try {
+      const masterItems = await this.fetchMasterItemsFromSupabase();
+      const masterById = new Map(masterItems.map((m) => [m.id, m]));
+
       const { data, error } = await supabase
         .from('ppe_distributions')
         .select('*')
@@ -574,6 +723,7 @@ export class PpeService {
             else if (daysRemaining <= 14) status = 'expiring_soon';
             else status = 'active';
           }
+          const masterMatch = row.ppe_item_id ? masterById.get(row.ppe_item_id) : undefined;
 
           return {
             id: row.id,
@@ -582,8 +732,8 @@ export class PpeService {
             employeeId: row.worker_id || '',
             division: row.worker_division || 'Logistics Operations',
             ppeItemId: row.ppe_item_id || '',
-            ppeName: row.ppe_item_name || 'APD',
-            category: 'Pelindung Diri',
+            ppeName: row.ppe_item_name || masterMatch?.name || 'APD',
+            category: masterMatch?.category || 'Pelindung Diri',
             serialOrBatchNumber: row.serial_or_batch_number || undefined,
             quantity: 1,
             distributionDate: row.distribution_date || getTodayWibDateString(),
@@ -631,6 +781,19 @@ export class PpeService {
    */
   public static async fetchDamageReportsFromSupabase(): Promise<PpeDamageReportEntity[]> {
     try {
+      let masterItems = this.getAllMasterItems();
+      if (masterItems.length === 0) {
+        masterItems = await this.fetchMasterItemsFromSupabase();
+      }
+      let distributions = this.getAllDistributions();
+      if (distributions.length === 0) {
+        distributions = await this.fetchDistributionsFromSupabase();
+      }
+
+      const distById = new Map(distributions.map((d) => [d.id, d]));
+      const masterById = new Map(masterItems.map((m) => [m.id, m]));
+      const masterByName = new Map(masterItems.map((m) => [m.name.trim().toLowerCase(), m]));
+
       const { data, error } = await supabase
         .from('ppe_damage_reports')
         .select('*')
@@ -648,16 +811,21 @@ export class PpeService {
           else if (row.status === 'verified') status = 'repaired';
           else if (row.status === 'rejected') status = 'rejected';
 
+          const distMatch = row.distribution_id ? distById.get(row.distribution_id) : undefined;
+          const masterMatch =
+            (distMatch?.ppeItemId ? masterById.get(distMatch.ppeItemId) : undefined) ||
+            (distMatch?.ppeName ? masterByName.get(distMatch.ppeName.trim().toLowerCase()) : undefined);
+
           return {
             id: row.id,
             distributionId: row.distribution_id || '',
-            workerId: row.worker_id || '',
-            workerName: 'Pekerja Lapangan',
-            employeeId: row.worker_id || '',
-            division: 'Logistics Operations',
-            ppeItemId: '',
-            ppeName: 'APD',
-            category: 'Pelindung Diri',
+            workerId: row.worker_id || distMatch?.workerId || '',
+            workerName: distMatch?.workerName || 'Pekerja Lapangan',
+            employeeId: distMatch?.employeeId || row.worker_id || '',
+            division: distMatch?.division || 'Logistics Operations',
+            ppeItemId: distMatch?.ppeItemId || masterMatch?.id || '',
+            ppeName: distMatch?.ppeName || masterMatch?.name || 'APD',
+            category: distMatch?.category || masterMatch?.category || 'Pelindung Diri',
             damageReason: (row.damage_type || 'worn_out') as PpeDamageReason,
             reportDate: row.created_at ? row.created_at.slice(0, 10) : new Date().toISOString().slice(0, 10),
             damageDescription: row.incident_description || '',
@@ -674,13 +842,25 @@ export class PpeService {
         const mergedRemote = remoteList.map((rem) => {
           const match = localReports.find((l) => l.id === rem.id);
           if (match) {
+            const resolvedPpeName =
+              (match.ppeName && match.ppeName !== 'APD' ? match.ppeName : rem.ppeName) || 'APD';
+            const resolvedPpeItemId =
+              match.ppeItemId ||
+              rem.ppeItemId ||
+              masterByName.get(resolvedPpeName.trim().toLowerCase())?.id ||
+              '';
+            const resolvedWorkerName =
+              (match.workerName && match.workerName !== 'Pekerja Lapangan' ? match.workerName : rem.workerName) ||
+              'Pekerja Lapangan';
+
             return {
               ...rem,
-              workerName: match.workerName || rem.workerName,
-              ppeName: match.ppeName || rem.ppeName,
-              ppeItemId: match.ppeItemId || rem.ppeItemId,
-              category: match.category || rem.category,
-              division: match.division || rem.division,
+              workerName: resolvedWorkerName,
+              employeeId: match.employeeId || rem.employeeId,
+              ppeName: resolvedPpeName,
+              ppeItemId: resolvedPpeItemId,
+              category: (match.category && match.category !== 'Pelindung Diri' ? match.category : rem.category) || 'Pelindung Diri',
+              division: (match.division && match.division !== 'Logistics Operations' ? match.division : rem.division) || 'Logistics Operations',
               reviewNotes: match.reviewNotes,
               replacementDistributionId: match.replacementDistributionId,
             };

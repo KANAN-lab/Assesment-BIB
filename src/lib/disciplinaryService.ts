@@ -12,7 +12,13 @@ import { deductWorkerPoints, refundWorkerPoints } from './supabaseService';
 import { savePdf } from './pdfReportService';
 
 const STORAGE_KEY = 'gappy_disciplinary_actions_v2';
+const REFUNDED_IDS_KEY = 'gappy_disciplinary_refunded_ids_v1';
 const EVENT_UPDATED = 'gappy_disciplinary_updated';
+
+export type DisciplinaryActionRecord = DisciplinaryActionEntity & {
+  pointsRefunded?: boolean;
+  idempotencyKey?: string;
+};
 
 export const VIOLATION_META: Record<ViolationLevel, { label: string; badgeCls: string; defaultPoints: number; validityMonths: number }> = {
   coaching_verbal: {
@@ -65,7 +71,7 @@ export const CATEGORY_META: Record<ViolationCategory, { label: string; icon: str
 };
 
 export class DisciplinaryService {
-  private static load(): DisciplinaryActionEntity[] {
+  private static load(): DisciplinaryActionRecord[] {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return [];
@@ -75,9 +81,26 @@ export class DisciplinaryService {
     }
   }
 
-  private static save(items: DisciplinaryActionEntity[]): void {
+  private static save(items: DisciplinaryActionRecord[]): void {
     safeLocalStorageSetItem(STORAGE_KEY, items);
     window.dispatchEvent(new Event(EVENT_UPDATED));
+  }
+
+  private static getRefundedIds(): Set<string> {
+    try {
+      const raw = localStorage.getItem(REFUNDED_IDS_KEY);
+      return raw ? new Set(JSON.parse(raw)) : new Set();
+    } catch {
+      return new Set();
+    }
+  }
+
+  private static markActionRefunded(actionId: string): void {
+    try {
+      const ids = this.getRefundedIds();
+      ids.add(actionId);
+      safeLocalStorageSetItem(REFUNDED_IDS_KEY, Array.from(ids));
+    } catch {}
   }
 
   public static getDefaultPointDeduction(level: ViolationLevel): number {
@@ -104,32 +127,38 @@ export class DisciplinaryService {
       }
 
       if (data && Array.isArray(data)) {
-        const remoteList: DisciplinaryActionEntity[] = data.map((row: any) => ({
-          id: row.id,
-          documentRefNumber: row.document_ref_number || row.documentRefNumber || '',
-          workerId: row.worker_id || row.workerId || '',
-          workerName: row.worker_name || row.workerName || '',
-          employeeId: row.employee_id || row.employeeId || '',
-          division: row.division || row.worker_division || '',
-          role: row.role || row.worker_role || '',
-          violationLevel: row.violation_level || row.violationLevel,
-          violationCategory: row.violation_category || row.violationCategory,
-          incidentDate: row.incident_date || row.incidentDate || '',
-          location: row.location || '',
-          description: row.description || '',
-          pointDeduction: Number(row.point_deduction ?? row.pointDeduction ?? 0),
-          mandatoryRetrainingSopId: row.mandatory_retraining_sop_id || row.mandatoryRetrainingSopId,
-          mandatoryRetrainingSopTitle: row.mandatory_retraining_sop_title || row.mandatoryRetrainingSopTitle,
-          isRetrainingCompleted: Boolean(row.is_retraining_completed ?? row.isRetrainingCompleted),
-          retrainingCompletedAt: row.retraining_completed_at || row.retrainingCompletedAt,
-          status: row.status as SanctionStatus,
-          issuedBy: row.issued_by || row.issuedBy || 'Supervisor HSE',
-          issuedAt: row.issued_at || row.issuedAt || new Date().toISOString(),
-          expiryDate: row.expiry_date || row.expiryDate,
-          resolutionNotes: row.resolution_notes || row.resolutionNotes,
-          evidencePhotoUrl: row.evidence_photo_url || row.evidencePhotoUrl,
-          actionPlan: row.action_plan || row.actionPlan,
-        }));
+        const localById = new Map(this.load().map((item) => [item.id, item]));
+        const refundedIds = this.getRefundedIds();
+        const remoteList: DisciplinaryActionRecord[] = data.map((row: any) => {
+          const localMatch = localById.get(row.id);
+          return {
+            id: row.id,
+            documentRefNumber: row.document_ref_number || row.documentRefNumber || '',
+            workerId: row.worker_id || row.workerId || '',
+            workerName: row.worker_name || row.workerName || '',
+            employeeId: row.employee_id || row.employeeId || '',
+            division: row.division || row.worker_division || '',
+            role: row.role || row.worker_role || '',
+            violationLevel: row.violation_level || row.violationLevel,
+            violationCategory: row.violation_category || row.violationCategory,
+            incidentDate: row.incident_date || row.incidentDate || '',
+            location: row.location || '',
+            description: row.description || '',
+            pointDeduction: Number(row.point_deduction ?? row.pointDeduction ?? 0),
+            mandatoryRetrainingSopId: row.mandatory_retraining_sop_id || row.mandatoryRetrainingSopId,
+            mandatoryRetrainingSopTitle: row.mandatory_retraining_sop_title || row.mandatoryRetrainingSopTitle,
+            isRetrainingCompleted: Boolean(row.is_retraining_completed ?? row.isRetrainingCompleted),
+            retrainingCompletedAt: row.retraining_completed_at || row.retrainingCompletedAt,
+            status: row.status as SanctionStatus,
+            issuedBy: row.issued_by || row.issuedBy || 'Supervisor HSE',
+            issuedAt: row.issued_at || row.issuedAt || new Date().toISOString(),
+            expiryDate: row.expiry_date || row.expiryDate,
+            resolutionNotes: row.resolution_notes || row.resolutionNotes,
+            evidencePhotoUrl: row.evidence_photo_url || row.evidencePhotoUrl,
+            actionPlan: row.action_plan || row.actionPlan,
+            pointsRefunded: Boolean(row.points_refunded ?? row.pointsRefunded ?? localMatch?.pointsRefunded ?? refundedIds.has(row.id)),
+          };
+        });
 
         this.save(remoteList);
         return remoteList;
@@ -314,11 +343,19 @@ export class DisciplinaryService {
     if (idx === -1) return false;
 
     const action = items[idx];
+    const alreadyRefunded = Boolean(action.pointsRefunded || this.getRefundedIds().has(actionId));
+    const shouldRefund = Boolean(refundPoints && action.pointDeduction && action.pointDeduction > 0 && !alreadyRefunded);
+
     items[idx] = {
       ...action,
       status,
       resolutionNotes: resolutionNotes ?? action.resolutionNotes,
+      pointsRefunded: alreadyRefunded || shouldRefund,
     };
+
+    if (shouldRefund) {
+      this.markActionRefunded(actionId);
+    }
 
     this.save(items);
 
@@ -332,8 +369,8 @@ export class DisciplinaryService {
       .eq('id', actionId)
       .then(() => {}, () => {});
 
-    // Jika refundPoints diminta dan ada pointDeduction > 0
-    if (refundPoints && action.pointDeduction && action.pointDeduction > 0) {
+    // Hanya pulihkan poin jika belum pernah di-refund sebelumnya (anti-double-refund)
+    if (shouldRefund) {
       const reason = `Pemulihan Poin: Banding Sanksi ${action.documentRefNumber} Diterima (${status}) (+${action.pointDeduction} PTS)`;
       refundWorkerPoints(action.workerId, action.pointDeduction, reason).catch((err) => {
         console.warn('[DisciplinaryService] Gagal memulihkan poin banding sanksi:', err);
@@ -356,12 +393,19 @@ export class DisciplinaryService {
     const target = items.find((a) => a.id === actionId);
     if (!target) return false;
 
+    const alreadyRefunded = Boolean(target.pointsRefunded || this.getRefundedIds().has(actionId));
+    const shouldRefund = Boolean(target.pointDeduction && target.pointDeduction > 0 && !alreadyRefunded);
+
+    if (shouldRefund) {
+      this.markActionRefunded(actionId);
+    }
+
     const filtered = items.filter((a) => a.id !== actionId);
     this.save(filtered);
     supabase.from('disciplinary_actions').delete().eq('id', actionId).then(() => {}, () => {});
 
-    // Jika sanksi memiliki penalti poin, pulihkan kembali poin pekerja secara otomatis!
-    if (target.pointDeduction && target.pointDeduction > 0) {
+    // Jika sanksi memiliki penalti poin & belum pernah di-refund, pulihkan kembali poin pekerja (anti-double-refund)
+    if (shouldRefund) {
       const reason = `Pemulihan Poin K3: Pembatalan Arsip ${target.documentRefNumber} (+${target.pointDeduction} PTS)`;
       refundWorkerPoints(target.workerId, target.pointDeduction, reason).catch((err) => {
         console.warn('[DisciplinaryService] Gagal memulihkan poin pembatalan sanksi:', err);
