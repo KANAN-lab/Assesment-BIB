@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { WorkerProfile, IncidentReport } from '../types/assessment';
 import { matrixEngine } from '../domain/CompetencyMatrixEngine';
 import {
@@ -65,6 +65,15 @@ export const SupervisorConsole: React.FC<SupervisorConsoleProps> = ({
   };
 
   const [selectedWorkerId, setSelectedWorkerId] = useState<string>(operationalWorkers[0]?.id || '');
+  const detailRef = useRef<HTMLDivElement | null>(null);
+  const handleSelectWorker = (workerId: string) => {
+    setSelectedWorkerId(workerId);
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      requestAnimationFrame(() => {
+        detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    }
+  };
   const [search, setSearch] = useState('');
   const [isGapModalOpen, setIsGapModalOpen] = useState(false);
   const [isQrScannerOpen, setIsQrScannerOpen] = useState(false);
@@ -714,27 +723,51 @@ export const SupervisorConsole: React.FC<SupervisorConsoleProps> = ({
                 {filteredWorkers.map(w => {
                   const active = w.id === selectedWorkerId;
                   return (
-                    <button
+                    <div
                       key={w.id}
-                      onClick={() => setSelectedWorkerId(w.id)}
-                      className={`w-full text-left px-3 py-2 rounded-xl transition flex items-center justify-between gap-2 ${
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => handleSelectWorker(w.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          handleSelectWorker(w.id);
+                        }
+                      }}
+                      className={`w-full text-left px-2.5 sm:px-3 py-2 rounded-xl transition flex items-center justify-between gap-2 cursor-pointer ${
                         active
                           ? 'bg-emerald-600/15 border border-emerald-500/30'
                           : 'border border-transparent hover:bg-zinc-800/60'
                       }`}
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <WorkerAvatar src={w.avatar} name={w.name} className="w-8 h-8 rounded-lg ring-1 ring-zinc-700" />
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                        <WorkerAvatar src={w.avatar} name={w.name} className="w-8 h-8 rounded-lg ring-1 ring-zinc-700 shrink-0" />
                         <div className="min-w-0">
                           <div className={`text-xs font-bold truncate ${active ? 'text-white' : 'text-zinc-300'}`}>{w.name}</div>
                           <div className="text-[10px] text-zinc-500 truncate">{w.role} · {w.division}</div>
                         </div>
                       </div>
-                      <div className="shrink-0 text-right">
-                        <div className={`text-xs font-black ${getScoreColor(w.bibScores.totalScore)}`}>{w.bibScores.totalScore.toFixed(1)}</div>
-                        {active && <ChevronRight className="w-3 h-3 text-emerald-400 ml-auto mt-0.5" />}
+                      <div className="shrink-0 flex items-center gap-2">
+                        <div className="text-right">
+                          <div className={`text-xs font-black ${getScoreColor(w.bibScores.totalScore)}`}>{w.bibScores.totalScore.toFixed(1)}</div>
+                          {active && <ChevronRight className="w-3 h-3 text-emerald-400 ml-auto mt-0.5" />}
+                        </div>
+                        {onOpenMatrixAudit && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedWorkerId(w.id);
+                              onOpenMatrixAudit(w);
+                            }}
+                            className="min-h-[36px] px-2.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/30 text-[11px] font-bold transition shrink-0 inline-flex items-center justify-center"
+                            title={`Buka Audit Matrix untuk ${w.name}`}
+                          >
+                            Nilai
+                          </button>
+                        )}
                       </div>
-                    </button>
+                    </div>
                   );
                 })}
                 {filteredWorkers.length === 0 && (
@@ -764,21 +797,21 @@ export const SupervisorConsole: React.FC<SupervisorConsoleProps> = ({
 
         {/* Worker Detail Panel */}
         {activeWorker && (
-          <div className="lg:col-span-8 space-y-4">
+          <div ref={detailRef} className="lg:col-span-8 space-y-4 scroll-mt-4">
 
             {/* Profile header */}
-            <div className="card p-5">
-              <div className="flex items-start justify-between gap-4">
-                <div className="flex items-center gap-4">
+            <div className="card p-4 sm:p-5">
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
                   <WorkerAvatar
                     src={activeWorker.avatar}
                     name={activeWorker.name}
-                    className="w-14 h-14 rounded-xl ring-1 ring-zinc-700"
+                    className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl ring-1 ring-zinc-700 shrink-0"
                   />
-                  <div>
-                    <h2 className="text-base font-black text-white">{activeWorker.name}</h2>
-                    <p className="text-xs text-zinc-400 mt-0.5">{activeWorker.employeeId} · {activeWorker.role} · {activeWorker.division}</p>
-                    <div className="flex items-center gap-2 mt-2">
+                  <div className="min-w-0">
+                    <h2 className="text-base font-black text-white leading-snug break-words">{activeWorker.name}</h2>
+                    <p className="text-xs text-zinc-400 mt-0.5 break-words">{activeWorker.employeeId} · {activeWorker.role} · {activeWorker.division}</p>
+                    <div className="flex items-center flex-wrap gap-2 mt-2">
                       <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${getTierClass(activeWorker.tier)}`}>
                         {activeWorker.tier}
                       </span>
@@ -789,8 +822,8 @@ export const SupervisorConsole: React.FC<SupervisorConsoleProps> = ({
                   </div>
                 </div>
 
-                <div className="text-right shrink-0">
-                  <div className="flex items-center justify-end gap-1.5 mb-1">
+                <div className="flex sm:block items-center justify-between border-t sm:border-t-0 border-zinc-800/80 pt-3 sm:pt-0 text-left sm:text-right shrink-0">
+                  <div className="flex items-center sm:justify-end gap-1.5 sm:mb-1">
                     <span className="text-xs text-zinc-500">Skor BIB</span>
                     <button
                       type="button"
@@ -802,11 +835,13 @@ export const SupervisorConsole: React.FC<SupervisorConsoleProps> = ({
                       <span>Rumus</span>
                     </button>
                   </div>
-                  <div className={`text-3xl font-black ${getScoreColor(activeWorker.bibScores.totalScore)}`}>
-                    {activeWorker.bibScores.totalScore.toFixed(1)}
-                  </div>
-                  <div className="text-[10px] text-zinc-400 font-mono mt-0.5">
-                    B:{(activeWorker.bibScores.behavior ?? 0).toFixed(0)} · I:{(activeWorker.bibScores.integrity ?? 0).toFixed(0)} · Bn:{(activeWorker.bibScores.benchmark ?? 0).toFixed(0)}
+                  <div className="text-right">
+                    <div className={`text-2xl sm:text-3xl font-black leading-none ${getScoreColor(activeWorker.bibScores.totalScore)}`}>
+                      {activeWorker.bibScores.totalScore.toFixed(1)}
+                    </div>
+                    <div className="text-[10px] text-zinc-400 font-mono mt-1 sm:mt-0.5">
+                      B:{(activeWorker.bibScores.behavior ?? 0).toFixed(0)} · I:{(activeWorker.bibScores.integrity ?? 0).toFixed(0)} · Bn:{(activeWorker.bibScores.benchmark ?? 0).toFixed(0)}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -894,22 +929,22 @@ export const SupervisorConsole: React.FC<SupervisorConsoleProps> = ({
                     const isPassed = itemPct >= 75;
 
                     return (
-                      <div key={item.id} className="bg-zinc-950 p-2.5 rounded-xl border border-zinc-800/80 flex items-center justify-between text-xs gap-3">
-                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                          <div className={`w-2 h-2 rounded-full shrink-0 ${isPassed ? 'bg-emerald-400' : 'bg-amber-400'}`} />
-                          <div className="min-w-0">
-                            <div className="font-semibold text-white truncate flex items-center gap-2">
-                              <span>{item.title}</span>
-                              <span className="text-[9px] bg-zinc-800 text-zinc-400 px-1.5 py-0.2 rounded font-mono">
+                      <div key={item.id} className="bg-zinc-950 p-2.5 rounded-xl border border-zinc-800/80 flex flex-col sm:flex-row sm:items-center justify-between text-xs gap-2 sm:gap-3">
+                        <div className="flex items-start sm:items-center gap-2.5 min-w-0 flex-1">
+                          <div className={`w-2 h-2 rounded-full shrink-0 mt-1.5 sm:mt-0 ${isPassed ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+                          <div className="min-w-0 flex-1">
+                            <div className="font-semibold text-white flex flex-wrap items-center gap-1.5 leading-snug">
+                              <span className="break-words">{item.title}</span>
+                              <span className="text-[9px] bg-zinc-800 text-zinc-400 px-1.5 py-0.5 rounded font-mono shrink-0">
                                 {item.type}
                               </span>
                             </div>
-                            <div className="text-[10px] text-zinc-500 truncate">{item.definition}</div>
+                            <div className="text-[10px] text-zinc-500 line-clamp-2 mt-0.5 leading-relaxed">{item.definition}</div>
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-3 shrink-0 text-right">
-                          <div className="text-right">
+                        <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0 pl-4 sm:pl-0">
+                          <div className="text-left sm:text-right">
                             <div className="font-bold text-white font-mono">{audited} / {maxScore}</div>
                             <div className="text-[9px] text-zinc-500">Target Lvl {maxScore}</div>
                           </div>

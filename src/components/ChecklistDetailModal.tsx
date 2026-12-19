@@ -741,11 +741,11 @@ export const ChecklistDetailModal: React.FC<ChecklistDetailModalProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[9999] overflow-y-auto bg-black/90 backdrop-blur-xl p-4 sm:p-6 flex items-center justify-center min-h-screen animate-fade-in"
+      className="fixed inset-0 z-[9999] overflow-y-auto bg-black/90 backdrop-blur-xl p-0 sm:p-4 flex items-center justify-center min-h-screen animate-fade-in"
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-lg max-h-[82vh] sm:max-h-[85vh] m-auto card-elevated p-6 flex flex-col"
+        className="relative w-full max-w-lg h-[100dvh] sm:h-auto sm:max-h-[92dvh] rounded-none sm:rounded-2xl m-auto card-elevated p-4 sm:p-6 flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Close Button */}
@@ -753,19 +753,19 @@ export const ChecklistDetailModal: React.FC<ChecklistDetailModalProps> = ({
           ref={closeBtnRef}
           onClick={onClose}
           aria-label="Tutup inspeksi pre-shift"
-          className="absolute top-4 right-4 text-zinc-400 hover:text-white p-1 rounded-lg hover:bg-zinc-800 transition focus:outline-none focus:ring-2 focus:ring-indigo-400"
+          className="absolute top-3 right-3 sm:top-4 sm:right-4 w-10 h-10 flex items-center justify-center text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800 transition focus:outline-none focus:ring-2 focus:ring-indigo-400"
         >
           <X className="w-5 h-5" />
         </button>
 
         {/* Header */}
-        <div className="flex items-center gap-3 mb-3 shrink-0">
-          <div className="w-10 h-10 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center">
+        <div className="flex items-center gap-3 mb-3 pr-12 shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center shrink-0">
             <ShieldCheck className="w-5 h-5 text-indigo-400" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h3 className="font-bold text-white text-base">Inspeksi Pre-Shift Harian</h3>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h3 className="font-bold text-white text-sm sm:text-base leading-snug">Inspeksi Pre-Shift Harian</h3>
               <span className="text-[10px] font-bold px-2 py-0.5 bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 rounded-md">
                 {workerRole}
               </span>
@@ -798,7 +798,7 @@ export const ChecklistDetailModal: React.FC<ChecklistDetailModalProps> = ({
         </div>
 
         {/* Checklist items scrollable list */}
-        <div className="overflow-y-auto space-y-2 pr-1 my-2 flex-1 scrollbar-thin">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-2 pr-1 my-2 scrollbar-thin">
           {checklistItems.map((item) => {
             const isChecked = checkedIds.has(item.id);
             return (
@@ -847,28 +847,28 @@ export const ChecklistDetailModal: React.FC<ChecklistDetailModalProps> = ({
         )}
 
         {/* Footer actions */}
-        <div className="pt-3 border-t border-zinc-800 flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-1.5 text-xs text-amber-400 font-bold">
-            <Award className="w-4 h-4" />
+        <div className="pt-3 border-t border-zinc-800 flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5 shrink-0">
+          <div className="flex items-center justify-center sm:justify-start gap-1.5 text-xs text-amber-400 font-bold">
+            <Award className="w-4 h-4 shrink-0" />
             <span>+{totalRewardEstimate} Poin + Streak Hari ke-{streakDays + 1}</span>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-col-reverse sm:flex-row gap-2 w-full sm:w-auto">
             <button
               onClick={onClose}
-              className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-semibold rounded-xl text-xs transition"
+              className="w-full sm:w-auto min-h-[40px] px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-semibold rounded-xl text-xs transition"
             >
               Batal
             </button>
             <button
               onClick={handleSubmit}
               disabled={!isAllChecked}
-              className={`px-5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
+              className={`w-full sm:w-auto min-h-[44px] px-5 py-2 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 ${
                 isAllChecked
                   ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/20'
                   : 'bg-zinc-800 text-zinc-500 cursor-not-allowed'
               }`}
             >
-              <ShieldCheck className="w-4 h-4" />
+              <ShieldCheck className="w-4 h-4 shrink-0" />
               Selesaikan Check (+{totalRewardEstimate} Poin)
             </button>
           </div>

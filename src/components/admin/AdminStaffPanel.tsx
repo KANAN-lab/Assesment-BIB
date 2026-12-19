@@ -10,6 +10,7 @@ import { WorkerProfile } from '../../types/assessment';
 import { DivisionEntity } from '../../domain/DivisionEntity';
 import { RoleEntity } from '../../domain/RoleEntity';
 import { CustomDataTable, DataTableColumn } from '../CustomDataTable';
+import { PaginationBar } from '../ui/PaginationBar';
 import { WorkerAvatar } from '../WorkerAvatar';
 import {
   exportWorkersCSV,
@@ -168,6 +169,9 @@ export const AdminStaffPanel: React.FC<AdminStaffPanelProps> = ({
   const [filterDiv, setFilterDiv] = useState('Semua');
   const [filterCategory, setFilterCategory] = useState<'Semua' | 'worker' | 'specialist'>('Semua');
   const [filterStatus, setFilterStatus] = useState<'Semua' | 'active' | 'resigned'>('Semua');
+  const [mobileSearch, setMobileSearch] = useState('');
+  const [mobilePage, setMobilePage] = useState(1);
+  const [mobilePageSize, setMobilePageSize] = useState(10);
 
   // Offboarding modal state
   const [selectedOffboardWorker, setSelectedOffboardWorker] = useState<WorkerProfile | null>(null);
@@ -294,7 +298,7 @@ export const AdminStaffPanel: React.FC<AdminStaffPanelProps> = ({
     }
   };
 
-  // Filtered workers list (Divisi, Kategori & Status - pencarian dihandle otomatis oleh CustomDataTable)
+  // Filtered workers list (Divisi, Kategori & Status - pencarian desktop dihandle CustomDataTable)
   const filteredWorkers = useMemo(() => {
     return workers.filter((w) => {
       const matchDiv = filterDiv === 'Semua' || w.division === filterDiv;
@@ -311,6 +315,28 @@ export const AdminStaffPanel: React.FC<AdminStaffPanelProps> = ({
       return matchDiv && matchCat && matchStatus;
     });
   }, [workers, filterDiv, filterCategory, filterStatus]);
+
+  useEffect(() => {
+    setMobilePage(1);
+  }, [mobileSearch, filterDiv, filterCategory, filterStatus]);
+
+  const mobileFilteredWorkers = useMemo(() => {
+    const q = mobileSearch.trim().toLowerCase();
+    const list = q
+      ? filteredWorkers.filter((w) =>
+          w.name.toLowerCase().includes(q) ||
+          w.employeeId.toLowerCase().includes(q) ||
+          w.role.toLowerCase().includes(q) ||
+          w.division.toLowerCase().includes(q)
+        )
+      : filteredWorkers;
+    return [...list].sort((a, b) => a.name.localeCompare(b.name));
+  }, [filteredWorkers, mobileSearch]);
+
+  const mobilePagedWorkers = useMemo(() => {
+    const safePage = Math.min(mobilePage, Math.max(1, Math.ceil(mobileFilteredWorkers.length / mobilePageSize)));
+    return mobileFilteredWorkers.slice((safePage - 1) * mobilePageSize, safePage * mobilePageSize);
+  }, [mobileFilteredWorkers, mobilePage, mobilePageSize]);
 
   // Roles available for mutation target
   const availableRolesForMutation = useMemo(() => {
@@ -683,7 +709,196 @@ export const AdminStaffPanel: React.FC<AdminStaffPanelProps> = ({
         </div>
       </div>
 
-      {/* Unified Custom Data Table with Integrated Filters */}
+      {/* Mobile Card List View (< md) */}
+      <div className="md:hidden space-y-3">
+        {/* Mobile Search & Filters */}
+        <div className="space-y-2">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={mobileSearch}
+              onChange={(e) => setMobileSearch(e.target.value)}
+              placeholder="Cari nama, NIP, role, divisi..."
+              className="w-full bg-zinc-950 border border-zinc-800 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div className="relative">
+              <select
+                value={filterDiv}
+                onChange={(e) => setFilterDiv(e.target.value)}
+                className="appearance-none w-full bg-zinc-900 border border-zinc-800 rounded-xl pl-3 pr-8 py-2 text-xs text-white focus:outline-none focus:border-emerald-500 font-medium"
+              >
+                <option value="Semua">Semua Divisi</option>
+                {divisions.map((d) => (
+                  <option key={d.id} value={d.code}>{d.code} — {d.name}</option>
+                ))}
+              </select>
+              <ChevronDown className="w-3.5 h-3.5 text-zinc-500 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
+
+            <div className="grid grid-cols-2 sm:col-span-2 gap-2">
+              <div className="relative">
+                <select
+                  value={filterCategory}
+                  onChange={(e) => setFilterCategory(e.target.value as any)}
+                  className="appearance-none w-full bg-zinc-900 border border-zinc-800 rounded-xl pl-3 pr-7 py-2 text-xs text-white focus:outline-none focus:border-emerald-500 font-medium"
+                >
+                  <option value="Semua">Semua Kategori</option>
+                  <option value="worker">Staf Lapangan</option>
+                  <option value="specialist">Pengawas / Spesialis</option>
+                </select>
+                <ChevronDown className="w-3.5 h-3.5 text-zinc-500 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+              </div>
+
+              <div className="relative">
+                <select
+                  value={filterStatus}
+                  onChange={(e) => setFilterStatus(e.target.value as any)}
+                  className="appearance-none w-full bg-zinc-900 border border-zinc-800 rounded-xl pl-3 pr-7 py-2 text-xs text-white focus:outline-none focus:border-emerald-500 font-medium"
+                >
+                  <option value="Semua">Semua Status</option>
+                  <option value="active">Hanya Aktif</option>
+                  <option value="resigned">Resign / Nonaktif</option>
+                </select>
+                <ChevronDown className="w-3.5 h-3.5 text-zinc-500 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Mobile Cards */}
+        <div className="border border-zinc-800/80 rounded-xl overflow-hidden bg-zinc-950/60">
+          {mobilePagedWorkers.length === 0 ? (
+            <div className="px-4 py-8 text-center text-xs text-zinc-500">
+              Tidak ada personel yang sesuai dengan filter.
+            </div>
+          ) : (
+            <div className="divide-y divide-zinc-800/70">
+              {mobilePagedWorkers.map((w) => {
+                const isResigned = w.status === 'resigned';
+                const isInactive = w.status === 'inactive';
+                const isDeactivated = isResigned || isInactive;
+                const isWorker = RoleEntity.isOperationalWorker(w.role);
+                return (
+                  <div key={w.id} className="p-3.5 space-y-3">
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <WorkerAvatar src={w.avatar} name={w.name} className="w-9 h-9 rounded-xl ring-1 ring-zinc-700 shrink-0" />
+                        <div className="min-w-0">
+                          <div className={`font-bold text-xs leading-snug break-words ${isResigned ? 'text-zinc-400 line-through decoration-rose-500/50' : 'text-white'}`}>
+                            {w.name}
+                          </div>
+                          <div className="text-[10px] text-zinc-500 font-mono truncate">
+                            NIP: {w.employeeId}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="shrink-0 flex flex-col items-end gap-1">
+                        {isResigned ? (
+                          <span className="text-[9px] font-bold px-2 py-0.5 rounded bg-rose-500/10 text-rose-400 border border-rose-500/20">
+                            Resigned
+                          </span>
+                        ) : isInactive ? (
+                          <span className="text-[9px] font-bold px-2 py-0.5 rounded bg-zinc-800 text-zinc-400 border border-zinc-700">
+                            Nonaktif
+                          </span>
+                        ) : (
+                          <span className="text-[9px] font-bold px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                            Aktif
+                          </span>
+                        )}
+                        <span className="font-mono text-[11px] font-black text-emerald-400">
+                          BIB {w.bibScores?.totalScore?.toFixed(1) ?? '0.0'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                      <span className="font-semibold text-zinc-200 bg-zinc-900 border border-zinc-800 px-2 py-0.5 rounded-md">
+                        {w.role}
+                      </span>
+                      <span className="font-bold px-2 py-0.5 rounded-md bg-zinc-800 text-zinc-300">
+                        {w.division}
+                      </span>
+                      <span
+                        className={`font-bold px-1.5 py-0.5 rounded-md border ${
+                          isWorker
+                            ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                            : 'bg-purple-500/10 text-purple-300 border-purple-500/20'
+                        }`}
+                      >
+                        {isWorker ? 'Staf Lapangan' : 'Pengawas / Spesialis'}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 pt-2 border-t border-zinc-800/70">
+                      {!isDeactivated ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenMutationModal(w)}
+                            className="min-h-[38px] px-3 py-1.5 bg-purple-600/20 hover:bg-purple-600/30 text-purple-300 border border-purple-500/30 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5"
+                            title="Pindahkan Role/Divisi Staf (Clean Slate)"
+                          >
+                            <ArrowRightLeft className="w-3.5 h-3.5 text-purple-400" />
+                            <span>Mutasi</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenOffboardModal(w)}
+                            className="min-h-[38px] px-3 py-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/20 rounded-xl text-xs font-semibold transition flex items-center justify-center gap-1.5"
+                            title="Proses Resign / Nonaktifkan Pegawai"
+                          >
+                            <UserMinus className="w-3.5 h-3.5 text-rose-400" />
+                            <span>Offboard</span>
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedViewWorker(w)}
+                            className="min-h-[38px] px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 border border-zinc-700 rounded-xl text-xs font-semibold transition flex items-center justify-center gap-1.5"
+                            title="Lihat Rekam Offboard"
+                          >
+                            <FileText className="w-3.5 h-3.5 text-zinc-400" />
+                            <span>Detail</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleExecuteReactivate(w)}
+                            className="min-h-[38px] px-3 py-1.5 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/20 rounded-xl text-xs font-semibold transition flex items-center justify-center gap-1.5"
+                            title="Aktifkan Kembali Akun"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5 text-emerald-400" />
+                            <span>Aktifkan</span>
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          <PaginationBar
+            currentPage={mobilePage}
+            totalItems={mobileFilteredWorkers.length}
+            pageSize={mobilePageSize}
+            onPageChange={setMobilePage}
+            onPageSizeChange={setMobilePageSize}
+            itemLabel="personel"
+          />
+        </div>
+      </div>
+
+      {/* Desktop Unified Custom Data Table with Integrated Filters */}
+      <div className="hidden md:block">
       <CustomDataTable
         columns={workerColumns}
         data={filteredWorkers}
@@ -738,6 +953,7 @@ export const AdminStaffPanel: React.FC<AdminStaffPanelProps> = ({
           </>
         }
       />
+      </div>
 
       {/* ─── MODAL IMPORT MASSAL TSV ─── */}
       {isImportModalOpen && createPortal(

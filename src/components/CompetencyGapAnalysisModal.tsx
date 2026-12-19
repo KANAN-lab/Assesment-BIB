@@ -249,30 +249,41 @@ export const CompetencyGapAnalysisModal: React.FC<CompetencyGapAnalysisModalProp
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[9999] overflow-y-auto bg-black/90 backdrop-blur-xl p-4 sm:p-6 flex items-center justify-center min-h-screen animate-fade-in"
+      className="fixed inset-0 z-[9999] overflow-y-auto bg-black/90 backdrop-blur-xl p-0 sm:p-4 flex items-center justify-center min-h-screen animate-fade-in"
     >
       <div
-        className="relative w-full max-w-5xl max-h-[88vh] sm:max-h-[90vh] m-auto bg-zinc-900 border border-zinc-800 rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+        className="relative w-full max-w-5xl h-[100dvh] sm:h-auto sm:max-h-[90dvh] m-auto bg-zinc-900 border border-zinc-800 rounded-none sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         
         {/* Header */}
-        <div className="p-5 border-b border-zinc-800 flex items-center justify-between bg-zinc-950/60">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-emerald-500/10 border border-emerald-500/20 rounded-xl flex items-center justify-center">
-              <BarChart3 className="w-5 h-5 text-emerald-400" />
+        <div className="p-4 sm:p-5 border-b border-zinc-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-zinc-950/60 shrink-0">
+          <div className="flex items-start sm:items-center justify-between gap-3 min-w-0 flex-1">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 bg-emerald-500/10 border border-emerald-500/20 rounded-xl flex items-center justify-center shrink-0">
+                <BarChart3 className="w-5 h-5 text-emerald-400" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-sm sm:text-base font-bold text-white leading-snug">Analisis Kesenjangan Kompetensi (Gap Analysis)</h2>
+                <p className="text-xs text-zinc-400 mt-0.5">
+                  Perbandingan Target Standar Kompetensi vs pencapaian audit aktual tim operasional
+                </p>
+              </div>
             </div>
-            <div>
-              <h2 className="text-base font-bold text-white">Analisis Kesenjangan Kompetensi (Gap Analysis)</h2>
-              <p className="text-xs text-zinc-400 mt-0.5">
-                Perbandingan Target Standar Kompetensi vs pencapaian audit aktual tim operasional
-              </p>
-            </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Tutup modal"
+              className="sm:hidden min-w-[40px] min-h-[40px] shrink-0 rounded-lg bg-zinc-800 hover:bg-zinc-700 flex items-center justify-center text-zinc-400 hover:text-white transition"
+            >
+              <X className="w-5 h-5" />
+            </button>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 w-full sm:w-auto shrink-0">
             {/* Division Filter */}
-            <div className="w-56">
+            <div className="w-full sm:w-56">
               <SearchableSelect
                 value={selectedDiv}
                 onChange={setSelectedDiv}
@@ -286,16 +297,18 @@ export const CompetencyGapAnalysisModal: React.FC<CompetencyGapAnalysisModalProp
             </div>
 
             <button
+              type="button"
               onClick={onClose}
-              className="w-8 h-8 rounded-lg bg-zinc-800 hover:bg-zinc-700 flex items-center justify-center text-zinc-400 hover:text-white transition"
+              aria-label="Tutup modal"
+              className="hidden sm:flex min-w-[40px] min-h-[40px] shrink-0 rounded-lg bg-zinc-800 hover:bg-zinc-700 items-center justify-center text-zinc-400 hover:text-white transition"
             >
-              <X className="w-4 h-4" />
+              <X className="w-5 h-5" />
             </button>
           </div>
         </div>
 
         {/* Content Body */}
-        <div className="p-6 space-y-6 overflow-y-auto flex-1 custom-scrollbar">
+        <div className="p-4 sm:p-6 space-y-6 flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar">
           
           {/* Success Banner if Training Assigned */}
           {assignmentResult && (
@@ -431,8 +444,8 @@ export const CompetencyGapAnalysisModal: React.FC<CompetencyGapAnalysisModalProp
 
         {/* Confirmation Modal Overlay dengan Pemilih Personel Spesifik (Anti-Spam) */}
         {selectedCatForAssignment && (
-          <div className="absolute inset-0 bg-black/80 backdrop-blur-sm p-4 sm:p-6 flex items-center justify-center z-50 animate-fade-in">
-            <div className="bg-zinc-900 border border-zinc-700 rounded-2xl p-5 max-w-lg w-full space-y-3.5 shadow-2xl max-h-[85vh] flex flex-col">
+          <div className="absolute inset-0 bg-black/80 backdrop-blur-sm p-3 sm:p-6 flex items-center justify-center z-50 animate-fade-in">
+            <div className="bg-zinc-900 border border-zinc-700 rounded-2xl p-4 sm:p-5 max-w-lg w-full space-y-3.5 shadow-2xl max-h-[92dvh] flex flex-col">
               <div className="flex items-center gap-3 shrink-0">
                 <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
                   <Zap className="w-5 h-5" />
@@ -492,7 +505,7 @@ export const CompetencyGapAnalysisModal: React.FC<CompetencyGapAnalysisModalProp
               </div>
 
               {/* Scrollable Worker Checklist */}
-              <div className="overflow-y-auto custom-scrollbar space-y-1.5 max-h-60 pr-1 flex-1">
+              <div className="overflow-y-auto overscroll-contain custom-scrollbar space-y-1.5 min-h-0 flex-1 pr-1">
                 {candidateWorkersForSelectedCat.map(({ worker, percentage, hasGap }) => {
                   const alreadyActive = activeAssignedWorkerIdsForSelectedCat.has(worker.id);
                   const isChecked = selectedWorkerIds.has(worker.id);
@@ -548,12 +561,12 @@ export const CompetencyGapAnalysisModal: React.FC<CompetencyGapAnalysisModalProp
                 Notifikasi hanya dikirim secara privat ke akun <strong>{selectedWorkerIds.size} personel terpilih</strong> di atas (tidak masuk ke pekerja lain maupun lonceng Admin).
               </div>
 
-              <div className="flex items-center justify-end gap-2.5 pt-1 shrink-0">
+              <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-2 pt-1 shrink-0">
                 <button
                   type="button"
                   disabled={isAssigning}
                   onClick={() => setSelectedCatForAssignment(null)}
-                  className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-bold rounded-xl transition"
+                  className="w-full sm:w-auto min-h-[40px] px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-bold rounded-xl transition"
                 >
                   Batal
                 </button>
@@ -561,7 +574,7 @@ export const CompetencyGapAnalysisModal: React.FC<CompetencyGapAnalysisModalProp
                   type="button"
                   disabled={isAssigning || selectedWorkerIds.size === 0}
                   onClick={handleConfirmAssignment}
-                  className="px-4 py-2 bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold rounded-xl transition flex items-center gap-1.5 shadow-lg shadow-amber-950 disabled:opacity-40"
+                  className="w-full sm:w-auto min-h-[44px] px-4 py-2 bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold rounded-xl transition flex items-center justify-center gap-1.5 shadow-lg shadow-amber-950 disabled:opacity-40"
                 >
                   {isAssigning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Zap className="w-4 h-4" />}
                   <span>Kirim ke {selectedWorkerIds.size} Personel</span>
@@ -572,7 +585,7 @@ export const CompetencyGapAnalysisModal: React.FC<CompetencyGapAnalysisModalProp
         )}
 
         {/* Footer */}
-        <div className="p-4 border-t border-zinc-800 bg-zinc-950/60 flex items-center justify-between text-xs">
+        <div className="p-4 border-t border-zinc-800 bg-zinc-950/60 flex items-center justify-between gap-3 text-xs shrink-0">
           <div className="text-zinc-500 text-[11px]">
             Menampilkan data gap analisis untuk {filteredWorkers.length} personel operasional ({selectedDiv}).
           </div>

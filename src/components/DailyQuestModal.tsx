@@ -51,6 +51,7 @@ export const DailyQuestModal: React.FC<DailyQuestModalProps> = ({
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
   const [isAnswerSubmitted, setIsAnswerSubmitted] = useState(false);
   const [totalPointsEarned, setTotalPointsEarned] = useState(0);
+  const [answeredCount, setAnsweredCount] = useState(0);
   const [isFinished, setIsFinished] = useState(false);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
 
@@ -111,7 +112,7 @@ export const DailyQuestModal: React.FC<DailyQuestModalProps> = ({
     loadAiQuiz();
   }, [initialQuizzes, workerDivision, workerRole, workerId, workerName, workerTier]);
 
-  // ─── 1. Anti-Cheat Detection: VisibilityChange, Blur & BeforeUnload ────────
+  // ─── 1. Anti-Cheat Detection: VisibilityChange (3s grace period for mobile/PDA) & BeforeUnload ─
   useEffect(() => {
     if (
       !isStarted ||
@@ -123,16 +124,25 @@ export const DailyQuestModal: React.FC<DailyQuestModalProps> = ({
       return;
     }
 
-    const handleVisibilityChange = () => {
-      if (document.hidden) {
-        console.warn('🚨 [Anti-Cheat] Terdeteksi document.hidden (berpindah tab/halaman). Kuis di-void!');
-        setIsAntiCheatViolated(true);
-      }
-    };
+    let graceTimer: ReturnType<typeof setTimeout> | null = null;
 
-    const handleBlur = () => {
-      console.warn('🚨 [Anti-Cheat] Terdeteksi window blur (kehilangan fokus browser). Kuis di-void!');
-      setIsAntiCheatViolated(true);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        if (!graceTimer) {
+          graceTimer = setTimeout(() => {
+            graceTimer = null;
+            if (document.visibilityState === 'hidden') {
+              console.warn('🚨 [Anti-Cheat] Terdeteksi berpindah tab/aplikasi >3 detik. Kuis di-void!');
+              setIsAntiCheatViolated(true);
+            }
+          }, 3000);
+        }
+      } else if (document.visibilityState === 'visible') {
+        if (graceTimer) {
+          clearTimeout(graceTimer);
+          graceTimer = null;
+        }
+      }
     };
 
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -141,12 +151,11 @@ export const DailyQuestModal: React.FC<DailyQuestModalProps> = ({
     };
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('blur', handleBlur);
     window.addEventListener('beforeunload', handleBeforeUnload);
 
     return () => {
+      if (graceTimer) clearTimeout(graceTimer);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('blur', handleBlur);
       window.removeEventListener('beforeunload', handleBeforeUnload);
     };
   }, [isStarted, isFinished, isAntiCheatViolated, loadingAI, activeQuizzes.length]);
@@ -205,6 +214,7 @@ export const DailyQuestModal: React.FC<DailyQuestModalProps> = ({
   const handleSubmitAnswer = () => {
     if (selectedOption === null || !activeQuiz) return;
     setIsAnswerSubmitted(true);
+    setAnsweredCount((prev) => prev + 1);
 
     if (selectedOption === activeQuiz.correctAnswerIndex) {
       setTotalPointsEarned((prev) => prev + activeQuiz.pointsReward);
@@ -234,6 +244,15 @@ export const DailyQuestModal: React.FC<DailyQuestModalProps> = ({
     onClose();
   };
 
+  const handleConfirmExit = () => {
+    if (answeredCount === 0) {
+      onClose();
+    } else {
+      onCompleteQuiz(totalPointsEarned);
+      onClose();
+    }
+  };
+
   const timerPercentage = Math.max(0, Math.min(100, (timeLeft / 15) * 100));
   let timerBarColor = 'bg-emerald-500';
   if (timeLeft < 5) {
@@ -242,39 +261,19 @@ export const DailyQuestModal: React.FC<DailyQuestModalProps> = ({
     timerBarColor = 'bg-amber-500';
   }
 
-  useEffect(() => {
-    document.body.style.overflow = 'hidden';
-    const timer = setTimeout(() => {
-      closeBtnRef.current?.focus();
-    }, 50);
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        handleAttemptClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-
-    return () => {
-      clearTimeout(timer);
-      document.body.style.overflow = 'unset';
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [isStarted, isFinished, isAntiCheatViolated]);
-
   return createPortal(
     <div
-      className="fixed inset-0 z-[9999] overflow-y-auto bg-black/90 backdrop-blur-xl p-4 sm:p-6 flex items-center justify-center min-h-screen animate-fade-in"
+      className="fixed inset-0 z-[9999] overflow-y-auto bg-black/90 backdrop-blur-xl p-0 sm:p-4 flex items-center justify-center min-h-screen animate-fade-in"
       onClick={handleAttemptClose}
     >
       <div
-        className="card-elevated w-full max-w-xl p-6 relative max-h-[88vh] sm:max-h-[90vh] m-auto flex flex-col justify-between overflow-y-auto custom-scrollbar shadow-2xl animate-scale-up"
+        className="card-elevated w-full max-w-xl p-4 sm:p-6 relative h-[100dvh] sm:h-auto sm:max-h-[92dvh] rounded-none sm:rounded-2xl m-auto flex flex-col justify-between overflow-y-auto overscroll-contain custom-scrollbar shadow-2xl animate-scale-up"
         onClick={(e) => e.stopPropagation()}
       >
         <button
           ref={closeBtnRef}
           onClick={handleAttemptClose}
-          className="absolute top-4 right-4 text-zinc-400 hover:text-white p-1 rounded-lg hover:bg-zinc-800 transition z-10 focus:outline-none focus:ring-2 focus:ring-emerald-400"
+          className="absolute top-3 right-3 sm:top-4 sm:right-4 w-10 h-10 flex items-center justify-center text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800 transition z-10 focus:outline-none focus:ring-2 focus:ring-emerald-400"
           aria-label="Tutup kuis"
         >
           <X className="w-5 h-5" />
@@ -288,20 +287,22 @@ export const DailyQuestModal: React.FC<DailyQuestModalProps> = ({
             </div>
             <h3 className="text-sm font-bold text-white mb-1">Yakin Ingin Keluar dari Kuis?</h3>
             <p className="text-xs text-zinc-400 max-w-xs mb-5 leading-relaxed">
-              Kuis sedang berlangsung. Jika Anda keluar sekarang, progres kuis hari ini tidak tersimpan dan poin tidak diperoleh.
+              {answeredCount === 0
+                ? 'Anda belum menjawab soal apa pun. Keluar sekarang akan membatalkan sesi tanpa mengunci kuis hari ini.'
+                : `Anda sudah menjawab ${answeredCount} soal. Keluar sekarang akan menyelesaikan kuis hari ini dengan skor terkumpul (+${totalPointsEarned} PTS).`}
             </p>
-            <div className="flex gap-2 w-full max-w-xs">
+            <div className="flex flex-col-reverse sm:flex-row gap-2 w-full max-w-xs">
               <button
-                onClick={() => setShowExitConfirm(false)}
-                className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl transition"
+                onClick={handleConfirmExit}
+                className="flex-1 min-h-[40px] py-2 bg-zinc-800 hover:bg-zinc-700 text-rose-400 border border-rose-500/30 font-bold text-xs rounded-xl transition"
               >
-                Lanjutkan Kuis
+                {answeredCount === 0 ? 'Batal & Tutup' : `Keluar (+${totalPointsEarned} PTS)`}
               </button>
               <button
-                onClick={handleFinishViolatedQuiz}
-                className="flex-1 py-2 bg-zinc-800 hover:bg-zinc-700 text-rose-400 border border-rose-500/30 font-bold text-xs rounded-xl transition"
+                onClick={() => setShowExitConfirm(false)}
+                className="flex-1 min-h-[44px] py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl transition"
               >
-                Keluar Kuis
+                Lanjutkan Kuis
               </button>
             </div>
           </div>
@@ -384,7 +385,7 @@ export const DailyQuestModal: React.FC<DailyQuestModalProps> = ({
                 <ShieldAlert className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
                 <div>
                   <h4 className="text-xs font-bold text-white">Dilarang Berpindah Tab</h4>
-                  <p className="text-[11px] text-zinc-400">Kuis otomatis gugur (0 Poin) jika Anda meninggalkan halaman.</p>
+                  <p className="text-[11px] text-zinc-400">Kuis otomatis gugur (0 Poin) jika Anda meninggalkan halaman lebih dari 3 detik.</p>
                 </div>
               </div>
             </div>
@@ -398,7 +399,7 @@ export const DailyQuestModal: React.FC<DailyQuestModalProps> = ({
           </div>
         ) : !isFinished && activeQuiz ? (
           <div>
-            <div className="flex items-center justify-between text-xs font-semibold mb-2">
+            <div className="flex items-center justify-between gap-2 pr-10 text-xs font-semibold mb-2">
               <div className="flex items-center gap-2 text-emerald-400">
                 <Zap className="w-4 h-4 text-amber-400 fill-amber-400" />
                 <span>Gappy Safety Quest</span>

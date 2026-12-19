@@ -201,44 +201,24 @@ export const IncidentReportModal: React.FC<IncidentReportModalProps> = ({
     });
   };
 
-  useEffect(() => {
-    document.body.style.overflow = 'hidden';
-    const timer = setTimeout(() => {
-      closeBtnRef.current?.focus();
-    }, 50);
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-
-    return () => {
-      clearTimeout(timer);
-      document.body.style.overflow = 'unset';
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [onClose]);
-
   return createPortal(
     <div
-      className="fixed inset-0 z-[9999] overflow-y-auto bg-black/90 backdrop-blur-xl p-4 sm:p-6 flex items-center justify-center min-h-screen animate-fade-in"
+      className="fixed inset-0 z-[9999] overflow-y-auto bg-black/90 backdrop-blur-xl p-0 sm:p-4 flex items-center justify-center min-h-screen animate-fade-in"
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-5xl max-h-[88vh] sm:max-h-[90vh] m-auto bg-zinc-900 border border-zinc-800 rounded-2xl shadow-2xl flex flex-col overflow-hidden border-orange-500/30 animate-scale-up"
+        className="relative w-full max-w-5xl h-[100dvh] sm:h-auto sm:max-h-[92dvh] m-auto bg-zinc-900 border border-zinc-800 rounded-none sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden border-orange-500/30 animate-scale-up"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
-        <div className="px-6 py-4 border-b border-zinc-800 flex items-center justify-between bg-zinc-950/80 relative z-10 shrink-0">
-          <div className="flex items-center gap-3">
+        <div className="px-4 sm:px-6 py-4 border-b border-zinc-800 flex items-center justify-between gap-3 bg-zinc-950/80 relative z-10 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-orange-500/10 border border-orange-500/30 flex items-center justify-center shrink-0">
               <ShieldAlert className="w-5 h-5 text-orange-400" />
             </div>
-            <div>
-              <h2 className="text-base font-bold text-white">Form Laporan Insiden K3 Pelapor</h2>
-              <p className="text-xs text-zinc-400 mt-0.5 flex items-center gap-2">
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-bold text-white leading-snug">Form Laporan Insiden K3 Pelapor</h2>
+              <p className="text-xs text-zinc-400 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                 <span>Dilaporkan oleh: <strong className="text-white">{workerName}</strong></span>
                 <span>·</span>
                 <span className="text-emerald-400 font-mono font-bold">+{currentRewardPts} PTS Reward Ready</span>
@@ -248,7 +228,7 @@ export const IncidentReportModal: React.FC<IncidentReportModalProps> = ({
           <button
             ref={closeBtnRef}
             onClick={onClose}
-            className="text-zinc-400 hover:text-white p-2 rounded-xl hover:bg-zinc-800 transition focus:outline-none focus:ring-2 focus:ring-orange-400"
+            className="min-w-[40px] min-h-[40px] shrink-0 flex items-center justify-center text-zinc-400 hover:text-white rounded-xl hover:bg-zinc-800 transition focus:outline-none focus:ring-2 focus:ring-orange-400"
             aria-label="Tutup modal"
           >
             <X className="w-5 h-5" />
@@ -256,7 +236,7 @@ export const IncidentReportModal: React.FC<IncidentReportModalProps> = ({
         </div>
 
         {done ? (
-          <div className="p-8 flex flex-col items-center justify-center text-center space-y-4 my-auto">
+          <div className="p-6 sm:p-8 flex flex-col items-center justify-center text-center space-y-4 my-auto flex-1 min-h-0 overflow-y-auto overscroll-contain">
             <div className="w-16 h-16 rounded-full bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center">
               <CheckCircle2 className="w-8 h-8 text-emerald-400" />
             </div>
@@ -286,9 +266,9 @@ export const IncidentReportModal: React.FC<IncidentReportModalProps> = ({
             </div>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="flex flex-col flex-1 overflow-hidden">
+          <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
             {/* 2-Column Responsive Form Body (min-h-0 prevents flex overflow) */}
-            <div className="p-6 overflow-y-auto flex-1 min-h-0 custom-scrollbar grid grid-cols-1 lg:grid-cols-12 gap-6 bg-zinc-900/60">
+            <div className="p-4 sm:p-6 flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar grid grid-cols-1 lg:grid-cols-12 gap-6 bg-zinc-900/60">
               
               {/* LEFT COLUMN: Incident Metadata (6 cols) */}
               <div className="lg:col-span-6 space-y-4">
@@ -468,22 +448,22 @@ export const IncidentReportModal: React.FC<IncidentReportModalProps> = ({
             </div>
 
             {/* Fixed Footer */}
-            <div className="flex items-center justify-between gap-3 px-6 py-4 border-t border-zinc-800 bg-zinc-950 shrink-0">
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5 px-4 sm:px-6 py-3.5 border-t border-zinc-800 bg-zinc-950 shrink-0">
               <a
                 href={GDRIVE_FOLDER_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-xs font-bold text-cyan-400 hover:text-cyan-300 flex items-center gap-1.5 transition"
+                className="text-xs font-bold text-cyan-400 hover:text-cyan-300 flex items-center justify-center sm:justify-start gap-1.5 py-1 transition"
               >
-                <ExternalLink className="w-4 h-4" />
+                <ExternalLink className="w-4 h-4 shrink-0" />
                 Buka Folder Google Drive
               </a>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-bold text-xs rounded-xl transition"
+                  className="w-full sm:w-auto min-h-[40px] px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-bold text-xs rounded-xl transition"
                 >
                   Batal
                 </button>
@@ -491,7 +471,7 @@ export const IncidentReportModal: React.FC<IncidentReportModalProps> = ({
                 <button
                   type="submit"
                   disabled={loading || compressing}
-                  className="px-6 py-2 bg-orange-600 hover:bg-orange-500 text-white font-bold text-xs rounded-xl transition flex items-center gap-2 shadow-lg shadow-orange-950 disabled:opacity-50"
+                  className="w-full sm:w-auto min-h-[44px] px-6 py-2 bg-orange-600 hover:bg-orange-500 text-white font-bold text-xs rounded-xl transition flex items-center justify-center gap-2 shadow-lg shadow-orange-950 disabled:opacity-50"
                 >
                   {loading ? (
                     <>
@@ -500,7 +480,7 @@ export const IncidentReportModal: React.FC<IncidentReportModalProps> = ({
                     </>
                   ) : (
                     <>
-                      <ShieldAlert className="w-4 h-4" />
+                      <ShieldAlert className="w-4 h-4 shrink-0" />
                       <span>Kirim Laporan Insiden K3 (+{currentRewardPts} PTS)</span>
                     </>
                   )}

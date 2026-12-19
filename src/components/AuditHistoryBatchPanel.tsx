@@ -626,7 +626,7 @@ export const AuditHistoryBatchPanel: React.FC<AuditHistoryBatchPanelProps> = ({
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="bg-zinc-950 border-b border-zinc-800 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-                      <th className="px-3.5 py-3 sticky left-0 bg-zinc-950 z-10 min-w-[200px]">
+                      <th className="px-2 sm:px-3.5 py-3 sticky left-0 bg-zinc-950 z-10 min-w-[128px] sm:min-w-[200px]">
                         Personel &amp; Peran
                       </th>
                       {months.map((m) => (
@@ -643,18 +643,20 @@ export const AuditHistoryBatchPanel: React.FC<AuditHistoryBatchPanelProps> = ({
                   <tbody className="divide-y divide-zinc-800/60">
                     {pagedBatchRows.map((row) => (
                       <tr key={row.worker.id} className="hover:bg-zinc-900/40 transition">
-                        <td className="px-3.5 py-2.5 sticky left-0 bg-zinc-900/95 z-10 border-r border-zinc-800/60">
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <WorkerAvatar
-                              src={row.worker.avatar}
-                              name={row.worker.name}
-                              className="w-7 h-7 rounded-lg ring-1 ring-zinc-700 shrink-0"
-                            />
+                        <td className="px-2 sm:px-3.5 py-2.5 sticky left-0 bg-zinc-900/95 z-10 border-r border-zinc-800/60 min-w-[128px] sm:min-w-[200px]">
+                          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+                            <div className="hidden sm:block shrink-0">
+                              <WorkerAvatar
+                                src={row.worker.avatar}
+                                name={row.worker.name}
+                                className="w-7 h-7 rounded-lg ring-1 ring-zinc-700"
+                              />
+                            </div>
                             <div className="min-w-0">
-                              <div className="font-bold text-white truncate max-w-[165px]">
+                              <div className="font-bold text-white truncate max-w-[112px] sm:max-w-[165px]">
                                 {row.worker.name}
                               </div>
-                              <div className="text-[10px] text-zinc-500 truncate max-w-[165px]">
+                              <div className="text-[10px] text-zinc-500 truncate max-w-[112px] sm:max-w-[165px]">
                                 {row.worker.role} · {row.worker.division}
                               </div>
                             </div>

@@ -118,6 +118,9 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
   const competencyItems: CompetencyItem[] = matrixEngine.getItems();
   const scoringRules: ScoringRule[] = matrixEngine.getRules();
   const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const scrollBodyRef = useRef<HTMLDivElement>(null);
+  const integritySectionRef = useRef<HTMLDivElement>(null);
+  const rulesGuideRef = useRef<HTMLDivElement>(null);
 
   // Normalize role string to match matrix column names — delegated to OOP engine
   const roleColumnKey = useMemo(
@@ -577,6 +580,9 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
       setValidationError(
         `Penilaian Integritas Universal belum lengkap (${filledIntegrityCount}/4 indikator dipilih). Pilih skala 1–5 pada seluruh 4 indikator sebelum menyimpan audit.`
       );
+      requestAnimationFrame(() => {
+        integritySectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
       return;
     }
 
@@ -585,14 +591,17 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
         setValidationError(
           'Mode Audit Backdate sudah terkunci atau masa berlakunya habis. Minta OTP ulang di Aturan & Config System, atau kembalikan tanggal ke Hari Ini.'
         );
+        scrollBodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
       if (!/^\d{4}-\d{2}-\d{2}$/.test(selectedAuditDate) || selectedAuditDate >= todayWib) {
         setValidationError('Tanggal Audit Backdate harus berupa tanggal lampau (sebelum hari ini WIB).');
+        scrollBodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
       if (backdateReason.trim().length < 3) {
         setValidationError('Isi alasan Audit Backdate (minimal 3 karakter) untuk jejak audit ISO.');
+        scrollBodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
     }
@@ -644,6 +653,7 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
         setSaveError(
           'Gagal menyimpan ke server (koneksi terganggu). Progres audit Anda tetap aman tersimpan di draft lokal — silakan coba simpan lagi saat sinyal stabil.'
         );
+        scrollBodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
       // Sukses tersimpan ke database: bersihkan draft lokal
@@ -659,6 +669,7 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
         err?.message ||
           'Gagal menyimpan ke server. Progres audit Anda tetap aman tersimpan di draft lokal — silakan coba lagi.'
       );
+      scrollBodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
     } finally {
       setSaving(false);
     }
@@ -692,41 +703,55 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[9999] overflow-y-auto bg-black/90 backdrop-blur-xl p-4 sm:p-6 flex items-center justify-center min-h-screen animate-fade-in"
+      className="fixed inset-0 z-[9999] bg-black/85 backdrop-blur-sm p-0 sm:p-4 flex items-end sm:items-center justify-center animate-fade-in"
     >
       <div
-        className="relative w-full max-w-5xl max-h-[88vh] sm:max-h-[90vh] m-auto bg-zinc-900 border border-zinc-800 rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-scale-up"
+        className="relative w-full sm:max-w-5xl h-[100dvh] sm:h-auto sm:max-h-[92dvh] bg-zinc-900 sm:border sm:border-zinc-800 rounded-none sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-scale-up"
         onClick={(e) => e.stopPropagation()}
       >
 
-        {/* Modal Header */}
-        <div className="px-6 py-4 border-b border-zinc-800 flex items-center justify-between bg-zinc-950/80 relative z-10">
-          <div className="flex items-center gap-3">
+        {/* LAYER 1: Top Header (shrink-0, compact ~56px di mobile) */}
+        <div className="px-3 sm:px-6 py-2.5 sm:py-3.5 border-b border-zinc-800 flex items-center justify-between gap-2 bg-zinc-950/95 relative z-10 shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
             <WorkerAvatar
               src={worker.avatar}
               name={worker.name}
-              className="w-10 h-10 rounded-xl ring-1 ring-zinc-700"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl ring-1 ring-zinc-700 shrink-0"
             />
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-base font-bold text-white">{worker.name}</h2>
-                <span className="bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[10px] font-bold px-2 py-0.5 rounded-md">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                <h2 className="text-sm sm:text-base font-bold text-white truncate">{worker.name}</h2>
+                <span className="bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[11px] font-bold px-2 py-0.5 rounded-md shrink-0">
                   {roleColumnKey}
                 </span>
               </div>
-              <p className="text-xs text-zinc-400">
-                NIP: {worker.employeeId} · {worker.division} · Matrix Evaluation
+              <p className="text-xs text-zinc-400 truncate">
+                NIP: {worker.employeeId} · {worker.division}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setShowRulesGuide(!showRulesGuide)}
-              className="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-zinc-300 flex items-center gap-1.5 transition border border-zinc-700"
+              onClick={() => {
+                const nextOpen = !showRulesGuide;
+                setShowRulesGuide(nextOpen);
+                if (nextOpen) {
+                  requestAnimationFrame(() => {
+                    rulesGuideRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  });
+                }
+              }}
+              className={`min-h-[40px] min-w-[40px] px-2.5 sm:px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition border ${
+                showRulesGuide
+                  ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
+                  : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border-zinc-700'
+              }`}
+              aria-label="Tampilkan atau sembunyikan acuan rules penilaian"
+              aria-expanded={showRulesGuide}
             >
-              <HelpCircle className="w-3.5 h-3.5 text-cyan-400" />
+              <HelpCircle className="w-4 h-4 text-cyan-400 shrink-0" />
               <span className="hidden sm:inline">Acuan Rules</span>
             </button>
 
@@ -734,601 +759,693 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
               ref={closeBtnRef}
               type="button"
               onClick={handleSafeClose}
-              className="p-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-400 hover:text-white transition focus:outline-none focus:ring-2 focus:ring-emerald-400"
+              className="w-10 h-10 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white transition flex items-center justify-center shrink-0 focus:outline-none focus:ring-2 focus:ring-emerald-400"
               aria-label="Tutup modal"
             >
-              <X className="w-4 h-4" />
+              <X className="w-5 h-5" />
             </button>
           </div>
         </div>
 
-        {/* Draft Recovery Banner */}
-        {pendingDraft && (
-          <div className="bg-amber-950/60 border-b border-amber-500/40 px-6 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs animate-fade-in">
-            <div className="flex items-start sm:items-center gap-2.5 text-amber-200">
-              <Clock className="w-4 h-4 text-amber-400 shrink-0 mt-0.5 sm:mt-0" />
-              <span>
-                <strong className="text-white font-bold">Draft Audit Ditemukan:</strong>{' '}
-                Tersimpan {pendingDraft.changedCount} perubahan nilai pada{' '}
-                <strong className="font-mono text-amber-300">
-                  {new Date(pendingDraft.updatedAt).toLocaleString('id-ID', {
-                    day: 'numeric',
-                    month: 'short',
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}
-                </strong>
-                . Lanjutkan pengisian dari draft tersebut?
+        {/* LAYER 2: Single Scrollable Body (semua blok + 54 item matriks dalam 1 scroll) */}
+        <div
+          ref={scrollBodyRef}
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar bg-zinc-950/40"
+        >
+
+          {/* Save error alert (server/network failure while draft preserved) */}
+          {saveError && (
+            <div className="bg-rose-950/90 border-b border-rose-500/40 px-3 sm:px-6 py-2.5 text-rose-100 text-xs flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2 min-w-0">
+                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                <span className="leading-relaxed">{saveError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSaveError(null)}
+                className="w-8 h-8 rounded-lg hover:bg-rose-900/60 text-rose-300 font-bold shrink-0 flex items-center justify-center"
+                aria-label="Tutup pesan error simpan"
+              >
+                ✕
+              </button>
+            </div>
+          )}
+
+          {/* Validation error alert */}
+          {validationError && (
+            <div className="bg-rose-950/85 border-b border-rose-500/35 px-3 sm:px-6 py-2.5 text-rose-200 text-xs flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2 min-w-0">
+                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                <span className="leading-relaxed">{validationError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setValidationError(null)}
+                className="w-8 h-8 rounded-lg hover:bg-rose-900/60 text-rose-300 font-bold shrink-0 flex items-center justify-center"
+                aria-label="Tutup pesan validasi"
+              >
+                ✕
+              </button>
+            </div>
+          )}
+
+          {/* Draft Recovery Banner */}
+          {pendingDraft && (
+            <div className="bg-amber-950/60 border-b border-amber-500/40 px-3 sm:px-6 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs animate-fade-in">
+              <div className="flex items-start sm:items-center gap-2.5 text-amber-100">
+                <Clock className="w-4 h-4 text-amber-400 shrink-0 mt-0.5 sm:mt-0" />
+                <span className="leading-relaxed">
+                  <strong className="text-white font-bold">Draft Audit Ditemukan:</strong>{' '}
+                  Tersimpan {pendingDraft.changedCount} perubahan nilai pada{' '}
+                  <strong className="font-mono text-amber-300">
+                    {new Date(pendingDraft.updatedAt).toLocaleString('id-ID', {
+                      day: 'numeric',
+                      month: 'short',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </strong>
+                  . Lanjutkan pengisian dari draft tersebut?
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+                <button
+                  type="button"
+                  onClick={handleDiscardDraft}
+                  className="min-h-[38px] px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border border-zinc-700 text-xs font-bold transition flex items-center gap-1.5"
+                >
+                  <Trash2 className="w-3.5 h-3.5 text-rose-400" />
+                  <span>Abaikan</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResumeDraft}
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-black transition flex items-center gap-1.5 shadow-sm"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Lanjutkan Draft</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Audit Cooldown & Governance Policy Banner */}
+          <div className="bg-indigo-950/40 border-b border-indigo-500/20 px-3 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-start sm:items-center gap-2 text-indigo-200 min-w-0 flex-1">
+              <Info className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5 sm:mt-0" />
+              <span className="leading-snug">
+                <strong className="text-white font-bold">Kebijakan Frekuensi Penilaian:</strong> Audit rutin disarankan <strong className="text-emerald-400">{SystemConfigService.getConfig().auditFrequencyLabel}</strong> per staf.
               </span>
             </div>
-            <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
-              <button
-                type="button"
-                onClick={handleDiscardDraft}
-                className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-700 text-[11px] font-bold transition flex items-center gap-1"
-              >
-                <Trash2 className="w-3 h-3 text-rose-400" />
-                <span>Abaikan</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleResumeDraft}
-                className="px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 text-[11px] font-black transition flex items-center gap-1 shadow-sm"
-              >
-                <RotateCcw className="w-3 h-3" />
-                <span>Lanjutkan Draft</span>
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Audit Cooldown & Governance Policy Banner */}
-        <div className="bg-indigo-950/40 border-b border-indigo-500/20 px-6 py-2.5 flex items-center justify-between text-xs">
-          <div className="flex items-center gap-2 text-indigo-300">
-            <Info className="w-4 h-4 text-indigo-400 shrink-0" />
-            <span>
-              <strong className="text-white font-bold">Kebijakan Frekuensi Penilaian Admin:</strong> Audit rutin disarankan <strong className="text-emerald-400">{SystemConfigService.getConfig().auditFrequencyLabel}</strong> per staf (Dikonfigurasi Administrator).
+            <span className="text-[11px] font-mono text-indigo-200 font-bold bg-indigo-500/15 px-2 py-0.5 rounded border border-indigo-500/30 shrink-0">
+              {SystemConfigService.getConfig().auditFrequencyLabel}
             </span>
           </div>
-          <span className="text-[10px] font-mono text-indigo-300 font-bold bg-indigo-500/10 px-2 py-0.5 rounded border border-indigo-500/20 shrink-0">
-            {SystemConfigService.getConfig().auditFrequencyLabel}
-          </span>
-        </div>
 
-        {/* Superuser Audit Backdate Bar (muncul hanya untuk System Administrator saat kunci server terbuka) */}
-        {isSuperuser && (backdateStatus?.active || backdateExpiredMidSession) && (
-          <div
-            className={`px-6 py-3 border-b text-xs space-y-2.5 ${
-              backdateStatus?.active
-                ? 'bg-amber-950/35 border-amber-500/35'
-                : 'bg-rose-950/35 border-rose-500/35'
-            }`}
-          >
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              <div className="flex items-center gap-2">
-                {backdateStatus?.active ? (
-                  <CalendarClock className="w-4 h-4 text-amber-400 shrink-0" />
-                ) : (
-                  <Lock className="w-4 h-4 text-rose-400 shrink-0" />
-                )}
-                <span className={backdateStatus?.active ? 'text-amber-200 font-bold' : 'text-rose-200 font-bold'}>
-                  {backdateStatus?.active
-                    ? 'Mode Audit Backdate Aktif (Khusus System Administrator)'
-                    : 'Mode Audit Backdate Terkunci Otomatis (Durasi Habis)'}
-                </span>
-                {backdateStatus?.active && (
-                  <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300 font-mono text-[10px] font-black tabular-nums">
-                    Auto-lock {formatBackdateTimer(backdateRemainingSec)}
+          {/* Superuser Audit Backdate Bar (muncul hanya untuk System Administrator saat kunci server terbuka) */}
+          {isSuperuser && (backdateStatus?.active || backdateExpiredMidSession) && (
+            <div
+              className={`px-3 sm:px-6 py-3 border-b text-xs space-y-2.5 ${
+                backdateStatus?.active
+                  ? 'bg-amber-950/35 border-amber-500/35'
+                  : 'bg-rose-950/35 border-rose-500/35'
+              }`}
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2 flex-wrap">
+                  {backdateStatus?.active ? (
+                    <CalendarClock className="w-4 h-4 text-amber-400 shrink-0" />
+                  ) : (
+                    <Lock className="w-4 h-4 text-rose-400 shrink-0" />
+                  )}
+                  <span className={backdateStatus?.active ? 'text-amber-200 font-bold' : 'text-rose-200 font-bold'}>
+                    {backdateStatus?.active
+                      ? 'Mode Audit Backdate Aktif (Khusus System Administrator)'
+                      : 'Mode Audit Backdate Terkunci Otomatis (Durasi Habis)'}
                   </span>
-                )}
-              </div>
+                  {backdateStatus?.active && (
+                    <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300 font-mono text-[11px] font-black tabular-nums">
+                      Auto-lock {formatBackdateTimer(backdateRemainingSec)}
+                    </span>
+                  )}
+                </div>
 
-              <div className="flex items-center gap-2 flex-wrap">
-                <label className="text-[11px] font-bold text-zinc-300" htmlFor="audit-backdate-picker">
-                  Tanggal Audit:
-                </label>
-                <input
-                  id="audit-backdate-picker"
-                  type="date"
-                  max={todayWib}
-                  disabled={!backdateStatus?.active}
-                  value={selectedAuditDate}
-                  onChange={(e) => {
-                    const nextVal = e.target.value || todayWib;
-                    setSelectedAuditDate(nextVal > todayWib ? todayWib : nextVal);
-                    setValidationError(null);
-                    setSaveError(null);
-                  }}
-                  className="bg-zinc-950 border border-amber-500/40 disabled:opacity-50 rounded-lg px-2.5 py-1 text-xs font-mono text-white focus:outline-none focus:border-amber-400"
-                />
-                {selectedAuditDate !== todayWib && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedAuditDate(todayWib);
-                      setManualBackdateBehavior('');
-                      setValidationError(null);
-                    }}
-                    className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[11px] font-bold text-zinc-300 transition"
-                  >
-                    Reset ke Hari Ini
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {isUsingBackdate ? (
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 items-center pt-1 border-t border-amber-500/20">
-                <input
-                  type="text"
-                  maxLength={200}
-                  value={backdateReason}
-                  onChange={(e) => {
-                    setBackdateReason(e.target.value);
-                    setValidationError(null);
-                  }}
-                  placeholder="Alasan backdate (wajib, mis. Susulan input penilaian bulan Okt 2026)"
-                  className="w-full bg-zinc-950 border border-amber-500/40 rounded-lg px-3 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400"
-                />
-                <div className="flex items-center gap-2">
-                  <label className="text-[10px] font-bold text-amber-200 whitespace-nowrap" htmlFor="backdate-behavior-override">
-                    Behavior Manual (0–100):
+                <div className="flex items-center gap-2 flex-wrap">
+                  <label className="text-xs font-bold text-zinc-200" htmlFor="audit-backdate-picker">
+                    Tanggal Audit:
                   </label>
                   <input
-                    id="backdate-behavior-override"
-                    type="number"
-                    min={0}
-                    max={100}
-                    value={manualBackdateBehavior}
-                    onChange={(e) => setManualBackdateBehavior(e.target.value)}
-                    placeholder={`Auto (${autoBehavior?.score ?? 0})`}
-                    className="w-24 bg-zinc-950 border border-amber-500/40 rounded-lg px-2 py-1 text-xs font-mono text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400"
+                    id="audit-backdate-picker"
+                    type="date"
+                    max={todayWib}
+                    disabled={!backdateStatus?.active}
+                    value={selectedAuditDate}
+                    onChange={(e) => {
+                      const nextVal = e.target.value || todayWib;
+                      setSelectedAuditDate(nextVal > todayWib ? todayWib : nextVal);
+                      setValidationError(null);
+                      setSaveError(null);
+                    }}
+                    className="min-h-[38px] bg-zinc-950 border border-amber-500/40 disabled:opacity-50 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-amber-400"
                   />
+                  {selectedAuditDate !== todayWib && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedAuditDate(todayWib);
+                        setManualBackdateBehavior('');
+                        setValidationError(null);
+                      }}
+                      className="min-h-[38px] px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-bold text-zinc-200 transition"
+                    >
+                      Reset ke Hari Ini
+                    </button>
+                  )}
                 </div>
-                <p className="text-[11px] text-amber-200/85 leading-snug">
-                  Arsip dicatat ke periode <b className="font-mono text-amber-100">{selectedAuditDate.slice(0, 7)}</b>.
-                  Skor aktif pekerja <b>tidak ditimpa</b> jika sudah ada sesi lebih baru.
-                </p>
               </div>
-            ) : backdateStatus?.active ? (
-              <p className="text-[11px] text-amber-200/75 pt-1 border-t border-amber-500/20">
-                Pilih tanggal <b>sebelum hari ini ({todayWib})</b> di atas untuk menyimpan sebagai arsip Audit Backdate. Jika tetap hari ini, audit disimpan secara normal.
-              </p>
-            ) : null}
-          </div>
-        )}
 
-        {/* Score Summary Banner + Live 3-Pillar BIB Preview */}
-        <div className="px-6 py-3 bg-zinc-950 border-b border-zinc-800 flex flex-col sm:flex-row items-center justify-between gap-3 relative z-10">
-          <div className="flex items-center gap-4 sm:gap-5 flex-wrap">
-            <div>
-              <span className="text-[10px] uppercase tracking-wider text-zinc-500 font-bold block">Total Audited Score</span>
-              <span className="text-base font-black text-emerald-400">
-                {totalAuditedScore} <span className="text-xs font-normal text-zinc-500">/ {totalMaxPossibleScore} Max</span>
-              </span>
+              {isUsingBackdate ? (
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 items-center pt-2 border-t border-amber-500/20">
+                  <input
+                    type="text"
+                    maxLength={200}
+                    value={backdateReason}
+                    onChange={(e) => {
+                      setBackdateReason(e.target.value);
+                      setValidationError(null);
+                    }}
+                    placeholder="Alasan backdate (wajib, mis. Susulan input penilaian bulan Okt 2026)"
+                    className="w-full min-h-[38px] bg-zinc-950 border border-amber-500/40 rounded-lg px-3 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400"
+                  />
+                  <div className="flex items-center gap-2">
+                    <label className="text-xs font-bold text-amber-200 whitespace-nowrap" htmlFor="backdate-behavior-override">
+                      Behavior Manual (0–100):
+                    </label>
+                    <input
+                      id="backdate-behavior-override"
+                      type="number"
+                      inputMode="numeric"
+                      min={0}
+                      max={100}
+                      value={manualBackdateBehavior}
+                      onChange={(e) => setManualBackdateBehavior(e.target.value)}
+                      placeholder={`Auto (${autoBehavior?.score ?? 0})`}
+                      className="w-24 min-h-[38px] bg-zinc-950 border border-amber-500/40 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400"
+                    />
+                  </div>
+                  <p className="text-xs text-amber-200/90 leading-snug">
+                    Arsip dicatat ke periode <b className="font-mono text-amber-100">{selectedAuditDate.slice(0, 7)}</b>.
+                    Skor aktif pekerja <b>tidak ditimpa</b> jika sudah ada sesi lebih baru.
+                  </p>
+                </div>
+              ) : backdateStatus?.active ? (
+                <p className="text-xs text-amber-200/85 pt-1.5 border-t border-amber-500/20 leading-snug">
+                  Pilih tanggal <b>sebelum hari ini ({todayWib})</b> di atas untuk menyimpan sebagai arsip Audit Backdate. Jika tetap hari ini, audit disimpan secara normal.
+                </p>
+              ) : null}
             </div>
+          )}
 
-            <div className="h-6 w-px bg-zinc-800 hidden sm:block" />
-
-            <div>
-              <span className="text-[10px] uppercase tracking-wider text-zinc-500 font-bold block">Pencapaian Matrix</span>
-              <span className="text-base font-black text-white">
-                {percentage}%
-              </span>
-            </div>
-
-            <div className="h-6 w-px bg-zinc-800 hidden sm:block" />
-
-            <div>
-              <span className="text-[10px] uppercase tracking-wider text-zinc-500 font-bold block">Proyeksi Skor BIB</span>
-              <div className="flex items-baseline gap-1.5">
-                {projectedTotalBib !== null ? (
-                  <span className={`text-base font-black ${projectedTotalBib >= 80 ? 'text-emerald-400' : projectedTotalBib >= 70 ? 'text-amber-400' : 'text-rose-400'}`}>
-                    {projectedTotalBib.toFixed(1)}
-                  </span>
-                ) : (
-                  <span className="text-base font-black text-amber-400">—</span>
-                )}
-                <span className="text-[10px] font-mono text-zinc-400">
-                  (B 30%:{projectedBehavior} · I 30%:{finalIntegrityScore !== null ? finalIntegrityScore : 'Belum diisi'} · Bn 40%:{projectedBenchmark})
+          {/* Score Summary Banner + Live 3-Pillar BIB Preview */}
+          <div className="px-3 sm:px-6 py-3 bg-zinc-950 border-b border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="grid grid-cols-2 sm:flex sm:items-center gap-3 sm:gap-5 flex-wrap">
+              <div>
+                <span className="text-[11px] uppercase tracking-wider text-zinc-400 font-bold block">Total Audited Score</span>
+                <span className="text-base font-black text-emerald-400 font-mono">
+                  {totalAuditedScore} <span className="text-xs font-normal text-zinc-400">/ {totalMaxPossibleScore} Max</span>
                 </span>
+              </div>
+
+              <div className="h-7 w-px bg-zinc-800 hidden sm:block" />
+
+              <div>
+                <span className="text-[11px] uppercase tracking-wider text-zinc-400 font-bold block">Pencapaian Matrix</span>
+                <span className="text-base font-black text-white font-mono">
+                  {percentage}%
+                </span>
+              </div>
+
+              <div className="h-7 w-px bg-zinc-800 hidden sm:block" />
+
+              <div className="col-span-2 sm:col-span-1">
+                <span className="text-[11px] uppercase tracking-wider text-zinc-400 font-bold block">Proyeksi Skor BIB</span>
+                <div className="flex items-baseline gap-2 flex-wrap">
+                  {projectedTotalBib !== null ? (
+                    <span className={`text-base font-black font-mono ${projectedTotalBib >= 80 ? 'text-emerald-400' : projectedTotalBib >= 70 ? 'text-amber-400' : 'text-rose-400'}`}>
+                      {projectedTotalBib.toFixed(1)}
+                    </span>
+                  ) : (
+                    <span className="text-base font-black text-amber-400">—</span>
+                  )}
+                  <span className="text-[11px] font-mono text-zinc-300">
+                    B 30%:{projectedBehavior} · I 30%:{finalIntegrityScore !== null ? finalIntegrityScore : 'Belum'} · Bn 40%:{projectedBenchmark}
+                  </span>
+                </div>
               </div>
             </div>
 
             {lastDraftSavedAt && totalChangedCount > 0 && (
-              <>
-                <div className="h-6 w-px bg-zinc-800 hidden sm:block" />
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-[11px] font-semibold text-emerald-300">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    <span>Draft aman ({totalChangedCount} diubah · {formatDraftTime(lastDraftSavedAt)})</span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleDiscardDraft}
-                    className="text-[11px] text-zinc-400 hover:text-rose-300 underline underline-offset-2 transition"
-                    title="Batalkan perubahan draft dan kembalikan ke nilai tersimpan di server"
-                  >
-                    Reset
-                  </button>
-                </div>
-              </>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-xs font-semibold text-emerald-300">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span>Draft aman ({totalChangedCount} diubah · {formatDraftTime(lastDraftSavedAt)})</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={handleDiscardDraft}
+                  className="min-h-[32px] px-2 text-xs text-zinc-300 hover:text-rose-300 underline underline-offset-2 transition"
+                  title="Batalkan perubahan draft dan kembalikan ke nilai tersimpan di server"
+                >
+                  Reset
+                </button>
+              </div>
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={handleSave}
-            disabled={saving}
-            className={`w-full sm:w-auto px-5 py-2 disabled:opacity-50 text-white font-bold text-xs rounded-xl transition flex items-center justify-center gap-1.5 shrink-0 ${
-              isUsingBackdate
-                ? 'bg-amber-600 hover:bg-amber-500'
-                : 'bg-emerald-600 hover:bg-emerald-500'
-            }`}
-          >
-            <Save className="w-4 h-4" />
-            <span>
-              {saving
-                ? 'Menyimpan…'
-                : isUsingBackdate
-                  ? `Simpan Backdate (${selectedAuditDate})`
-                  : 'Simpan Audit Matrix'}
-            </span>
-          </button>
-        </div>
-
-        {/* Behavior Otomatis Strip (Bobot 30% BIB dari Log PDA/Kiosk & SOP) */}
-        <div className="border-b border-zinc-800 bg-zinc-950/70 px-6 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="font-bold text-white">Behavior Otomatis (Bobot 30%):</span>
-            <span className="font-mono font-black px-2 py-0.5 rounded-md border bg-emerald-500/10 text-emerald-300 border-emerald-500/30">
-              {loadingBehavior ? '…' : `${projectedBehavior} / 100`}
-            </span>
-            {isUsingBackdate && manualBackdateBehavior.trim() !== '' ? (
-              <span className="text-[11px] text-amber-300 font-semibold">
-                Override manual Backdate (log periode: {autoBehavior?.score ?? 0})
+          {/* Behavior Otomatis Strip (Bobot 30% BIB dari Log PDA/Kiosk & SOP) */}
+          <div className="border-b border-zinc-800 bg-zinc-950/70 px-3 sm:px-6 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="font-bold text-white">Behavior Otomatis (30%):</span>
+              <span className="font-mono font-black px-2 py-0.5 rounded-md border bg-emerald-500/10 text-emerald-300 border-emerald-500/30">
+                {loadingBehavior ? '…' : `${projectedBehavior} / 100`}
               </span>
-            ) : autoBehavior ? (
-              <span className="text-[11px] text-zinc-400 font-mono">
-                Pre-Shift {autoBehavior.checklistDays}/{autoBehavior.targetWorkDays} hr (40%) · Kuis {autoBehavior.quizDays}/{autoBehavior.targetWorkDays} hr (30%) · SOP {autoBehavior.sopCompleted}/{autoBehavior.sopTotal} (30%)
-              </span>
-            ) : null}
+              {isUsingBackdate && manualBackdateBehavior.trim() !== '' ? (
+                <span className="text-xs text-amber-300 font-semibold">
+                  Override manual Backdate (log periode: {autoBehavior?.score ?? 0})
+                </span>
+              ) : autoBehavior ? (
+                <span className="text-[11px] text-zinc-300 font-mono">
+                  Pre-Shift {autoBehavior.checklistDays}/{autoBehavior.targetWorkDays} hr (40%) · Kuis {autoBehavior.quizDays}/{autoBehavior.targetWorkDays} hr (30%) · SOP {autoBehavior.sopCompleted}/{autoBehavior.sopTotal} (30%)
+                </span>
+              ) : null}
+            </div>
+            <span className="text-[11px] text-zinc-400 font-mono">
+              Benchmark (40%) = Matriks Riil ({projectedBenchmark}/100)
+            </span>
           </div>
-          <span className="text-[10px] text-zinc-500 font-mono">
-            Benchmark (40%) = 100% Matriks Riil ({projectedBenchmark}/100)
-          </span>
-        </div>
 
-        {/* Universal 4-Indicator Integrity Evaluation Strip (Berlaku adil untuk seluruh 9 role) */}
-        <div className={`border-b px-6 py-2.5 text-xs ${activeSanctions.length > 0 ? 'bg-amber-950/25 border-amber-500/30' : !isIntegrityComplete ? 'bg-amber-950/15 border-amber-500/25' : 'bg-zinc-900/90 border-zinc-800'}`}>
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <ShieldCheck className={`w-4 h-4 shrink-0 ${finalIntegrityScore === null ? 'text-amber-400' : finalIntegrityScore >= 85 ? 'text-emerald-400' : finalIntegrityScore >= 70 ? 'text-amber-400' : 'text-rose-400'}`} />
-              <span className="font-bold text-white">Integritas Universal (Bobot 30%):</span>
-              {finalIntegrityScore !== null ? (
-                <span className={`font-mono font-black px-2 py-0.5 rounded-md border ${finalIntegrityScore >= 85 ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30' : finalIntegrityScore >= 70 ? 'bg-amber-500/10 text-amber-300 border-amber-500/30' : 'bg-rose-500/10 text-rose-300 border-rose-500/30'}`}>
-                  {finalIntegrityScore} / 100
-                </span>
-              ) : (
-                <span className="font-mono font-bold px-2 py-0.5 rounded-md border bg-amber-500/10 text-amber-300 border-amber-500/30">
-                  Belum Dinilai ({filledIntegrityCount}/4)
-                </span>
-              )}
-              {activeSanctions.length > 0 ? (
-                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-300">
-                  <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span>{activeSanctions.length} Sanksi Aktif (-{activeSanctionPenalty} poin integritas)</span>
-                </span>
-              ) : finalIntegrityScore !== null ? (
-                <span className="text-[11px] text-zinc-400">
-                  Rubrik {rubricScore}/100 · Bebas sanksi disiplin aktif
-                </span>
-              ) : (
-                <span className="text-[11px] text-amber-200/80">
-                  Pilih nilai 1–5 pada ke-4 indikator di bawah sebelum menyimpan
-                </span>
-              )}
+          {/* Universal 4-Indicator Integrity Evaluation Strip (Berlaku adil untuk seluruh 9 role) */}
+          <div
+            ref={integritySectionRef}
+            className={`border-b px-3 sm:px-6 py-3 text-xs ${activeSanctions.length > 0 ? 'bg-amber-950/25 border-amber-500/30' : !isIntegrityComplete ? 'bg-amber-950/15 border-amber-500/25' : 'bg-zinc-900/90 border-zinc-800'}`}
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2 flex-wrap">
+                <ShieldCheck className={`w-4 h-4 shrink-0 ${finalIntegrityScore === null ? 'text-amber-400' : finalIntegrityScore >= 85 ? 'text-emerald-400' : finalIntegrityScore >= 70 ? 'text-amber-400' : 'text-rose-400'}`} />
+                <span className="font-bold text-white">Integritas Universal (30%):</span>
+                {finalIntegrityScore !== null ? (
+                  <span className={`font-mono font-black px-2 py-0.5 rounded-md border ${finalIntegrityScore >= 85 ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30' : finalIntegrityScore >= 70 ? 'bg-amber-500/10 text-amber-300 border-amber-500/30' : 'bg-rose-500/10 text-rose-300 border-rose-500/30'}`}>
+                    {finalIntegrityScore} / 100
+                  </span>
+                ) : (
+                  <span className="font-mono font-bold px-2 py-0.5 rounded-md border bg-amber-500/10 text-amber-300 border-amber-500/30">
+                    Belum Dinilai ({filledIntegrityCount}/4)
+                  </span>
+                )}
+                {activeSanctions.length > 0 ? (
+                  <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-300">
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <span>{activeSanctions.length} Sanksi Aktif (-{activeSanctionPenalty} poin integritas)</span>
+                  </span>
+                ) : finalIntegrityScore !== null ? (
+                  <span className="text-xs text-zinc-300">
+                    Rubrik {rubricScore}/100 · Bebas sanksi disiplin aktif
+                  </span>
+                ) : (
+                  <span className="text-xs text-amber-200/90">
+                    Pilih nilai 1–5 pada ke-4 indikator di bawah sebelum menyimpan
+                  </span>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowIntegrityPanel((v) => !v)}
+                className="min-h-[38px] px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-bold text-zinc-100 transition inline-flex items-center gap-1.5 self-start sm:self-auto shrink-0"
+              >
+                <span>{showIntegrityPanel ? 'Sembunyikan 4 Indikator' : 'Atur 4 Indikator Integritas'}</span>
+                {showIntegrityPanel ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+              </button>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setShowIntegrityPanel((v) => !v)}
-              className="px-3 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] font-bold text-zinc-200 transition inline-flex items-center gap-1.5 self-start sm:self-auto shrink-0"
-            >
-              <span>{showIntegrityPanel ? 'Sembunyikan 4 Indikator' : 'Atur 4 Indikator Integritas'}</span>
-              {showIntegrityPanel ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            </button>
+            {showIntegrityPanel && (
+              <div className="mt-3 pt-3 border-t border-zinc-800/80 space-y-3 animate-fade-in">
+                {activeSanctions.length > 0 && (
+                  <div className="p-2.5 rounded-xl bg-rose-950/40 border border-rose-500/30 text-xs text-rose-200 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+                      <span className="font-bold">Potongan Otomatis Sanksi Aktif:</span>
+                      {activeSanctions.map((s) => (
+                        <span key={s.id} className="px-2 py-0.5 rounded bg-rose-500/20 border border-rose-500/30 font-mono text-[11px] text-rose-200">
+                          {VIOLATION_META[s.violationLevel]?.label || s.violationLevel} (-{SANCTION_INTEGRITY_PENALTY[s.violationLevel] ?? 10})
+                        </span>
+                      ))}
+                    </div>
+                    {finalIntegrityScore !== recommendedSystemIntegrity && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIntegrityRatings({ ...PERFECT_INTEGRITY_RATINGS });
+                          setIntegrityTouched(true);
+                          setIsDirty(true);
+                          setSaveError(null);
+                          setValidationError(null);
+                        }}
+                        className="min-h-[36px] px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-xs font-bold transition shrink-0"
+                      >
+                        Terapkan Saran Sistem ({recommendedSystemIntegrity})
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                  {INTEGRITY_INDICATORS.map((ind) => {
+                    const val = integrityRatings[ind.key];
+                    const isMissing = val === null;
+                    return (
+                      <div
+                        key={ind.key}
+                        className={`p-3 rounded-xl bg-zinc-950 border flex flex-col justify-between gap-2.5 transition ${
+                          isMissing
+                            ? validationError
+                              ? 'border-rose-500/60'
+                              : 'border-amber-500/35'
+                            : 'border-zinc-800'
+                        }`}
+                      >
+                        <div>
+                          <div className="flex items-center justify-between gap-1.5">
+                            <div className="text-xs font-bold text-white">{ind.label}</div>
+                            {isMissing && (
+                              <span className="text-[11px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/35 shrink-0">
+                                Pilih
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-zinc-400 leading-snug mt-1">{ind.desc}</div>
+                        </div>
+                        <div className="flex items-center gap-1.5 pt-1">
+                          {[1, 2, 3, 4, 5].map((ratingNum) => {
+                            const active = val === ratingNum;
+                            return (
+                              <button
+                                key={ratingNum}
+                                type="button"
+                                onClick={() => handleIntegrityChange(ind.key, ratingNum)}
+                                aria-pressed={active}
+                                className={`flex-1 min-h-[40px] rounded-lg text-sm font-black font-mono border transition active:scale-95 ${
+                                  active
+                                    ? ratingNum >= 4
+                                      ? 'bg-emerald-600 text-white border-emerald-400 shadow-sm'
+                                      : ratingNum === 3
+                                      ? 'bg-amber-600 text-white border-amber-400 shadow-sm'
+                                      : 'bg-rose-600 text-white border-rose-400 shadow-sm'
+                                    : 'bg-zinc-900 text-zinc-300 border-zinc-700 hover:border-zinc-500 hover:text-white'
+                                }`}
+                                title={`Set ${ind.label} = ${ratingNum} / 5`}
+                              >
+                                {ratingNum}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Catatan Evaluasi Pengawas (Opsional, ikut terekam di Kartu Rapor Penilaian) */}
+                <div className="pt-1">
+                  <input
+                    type="text"
+                    value={supervisorNotes}
+                    onChange={(e) => {
+                      setSupervisorNotes(e.target.value);
+                      setIsDirty(true);
+                    }}
+                    maxLength={300}
+                    placeholder="Catatan evaluasi pengawas untuk arsip kartu rapor (opsional, misal: pertahankan akurasi WMS, tingkatkan kecepatan bongkar)..."
+                    className="w-full min-h-[40px] bg-zinc-950 border border-zinc-700 focus:border-emerald-500 rounded-xl px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none transition"
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
-          {showIntegrityPanel && (
-            <div className="mt-3 pt-3 border-t border-zinc-800/80 space-y-2.5 animate-fade-in">
-              {activeSanctions.length > 0 && (
-                <div className="p-2.5 rounded-xl bg-rose-950/40 border border-rose-500/30 text-[11px] text-rose-200 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-                    <span className="font-bold">Potongan Otomatis Sanksi Aktif:</span>
-                    {activeSanctions.map((s) => (
-                      <span key={s.id} className="px-2 py-0.5 rounded bg-rose-500/20 border border-rose-500/30 font-mono text-[10px] text-rose-200">
-                        {VIOLATION_META[s.violationLevel]?.label || s.violationLevel} (-{SANCTION_INTEGRITY_PENALTY[s.violationLevel] ?? 10})
-                      </span>
-                    ))}
-                  </div>
-                  {finalIntegrityScore !== recommendedSystemIntegrity && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIntegrityRatings({ ...PERFECT_INTEGRITY_RATINGS });
-                        setIntegrityTouched(true);
-                        setIsDirty(true);
-                        setSaveError(null);
-                        setValidationError(null);
-                      }}
-                      className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-[10px] font-bold transition shrink-0"
-                    >
-                      Terapkan Saran Sistem ({recommendedSystemIntegrity})
-                    </button>
-                  )}
+          {/* Rules guide expansion panel */}
+          {showRulesGuide && (
+            <div
+              ref={rulesGuideRef}
+              className="bg-zinc-950/95 border-b border-zinc-800 px-3 sm:px-6 py-4 animate-fade-in"
+            >
+              <div className="flex items-center justify-between mb-3 pb-2 border-b border-zinc-800/80">
+                <div className="flex items-center gap-2">
+                  <HelpCircle className="w-4 h-4 text-cyan-400" />
+                  <h4 className="font-bold text-xs text-white uppercase tracking-wider">Acuan Penilaian Matrix (Level 1 – 5)</h4>
                 </div>
-              )}
+                <button
+                  type="button"
+                  onClick={() => setShowRulesGuide(false)}
+                  className="min-h-[34px] px-2.5 rounded-lg text-xs text-zinc-300 hover:text-white hover:bg-zinc-800 flex items-center gap-1 font-semibold transition"
+                >
+                  Tutup Acuan ✕
+                </button>
+              </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-                {INTEGRITY_INDICATORS.map((ind) => {
-                  const val = integrityRatings[ind.key];
-                  const isMissing = val === null;
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                {scoringRules.map((rule) => {
+                  const colorMap: Record<number, { border: string; badge: string; text: string }> = {
+                    1: { border: 'border-zinc-800', badge: 'bg-zinc-800 text-zinc-200', text: 'text-zinc-300' },
+                    2: { border: 'border-blue-900/40', badge: 'bg-blue-950 text-blue-300', text: 'text-blue-200' },
+                    3: { border: 'border-amber-900/40', badge: 'bg-amber-950 text-amber-300', text: 'text-amber-200' },
+                    4: { border: 'border-indigo-900/40', badge: 'bg-indigo-950 text-indigo-300', text: 'text-indigo-200' },
+                    5: { border: 'border-emerald-900/40', badge: 'bg-emerald-950 text-emerald-300', text: 'text-emerald-200' },
+                  };
+                  const style = colorMap[rule.level] || colorMap[1];
+                  const lines = rule.description.replace(/\\n/g, '\n').split('\n').map((s) => s.trim()).filter(Boolean);
+
                   return (
-                    <div
-                      key={ind.key}
-                      className={`p-3 rounded-xl bg-zinc-950 border flex flex-col justify-between gap-2 transition ${
-                        isMissing
-                          ? validationError
-                            ? 'border-rose-500/60'
-                            : 'border-amber-500/30'
-                          : 'border-zinc-800'
-                      }`}
-                    >
+                    <div key={rule.level} className={`p-3 rounded-xl bg-zinc-900/90 border ${style.border} flex flex-col justify-between`}>
                       <div>
-                        <div className="flex items-center justify-between gap-1.5">
-                          <div className="text-[11px] font-bold text-white">{ind.label}</div>
-                          {isMissing && (
-                            <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/30 shrink-0">
-                              Pilih
-                            </span>
-                          )}
+                        <div className="flex items-center justify-between mb-1.5 gap-2">
+                          <span className={`text-[11px] font-black px-2 py-0.5 rounded-md ${style.badge}`}>
+                            Level {rule.level}
+                          </span>
+                          <span className="text-xs font-bold text-white">{rule.name}</span>
                         </div>
-                        <div className="text-[10px] text-zinc-500 leading-snug mt-0.5">{ind.desc}</div>
-                      </div>
-                      <div className="flex items-center gap-1 pt-1">
-                        {[1, 2, 3, 4, 5].map((ratingNum) => {
-                          const active = val === ratingNum;
-                          return (
-                            <button
-                              key={ratingNum}
-                              type="button"
-                              onClick={() => handleIntegrityChange(ind.key, ratingNum)}
-                              className={`flex-1 py-1 rounded-lg text-[11px] font-black font-mono border transition ${
-                                active
-                                  ? ratingNum >= 4
-                                    ? 'bg-emerald-600 text-white border-emerald-400'
-                                    : ratingNum === 3
-                                    ? 'bg-amber-600 text-white border-amber-400'
-                                    : 'bg-rose-600 text-white border-rose-400'
-                                  : 'bg-zinc-900 text-zinc-400 border-zinc-800 hover:border-zinc-600 hover:text-white'
-                              }`}
-                              title={`Set ${ind.label} = ${ratingNum} / 5`}
-                            >
-                              {ratingNum}
-                            </button>
-                          );
-                        })}
+                        <div className="space-y-1 mt-1">
+                          {lines.map((lineText, idx) => (
+                            <p key={idx} className="text-xs text-zinc-300 leading-snug">
+                              {lineText}
+                            </p>
+                          ))}
+                        </div>
                       </div>
                     </div>
                   );
                 })}
               </div>
-
-              {/* Catatan Evaluasi Pengawas (Opsional, ikut terekam di Kartu Rapor Penilaian) */}
-              <div className="pt-1">
-                <input
-                  type="text"
-                  value={supervisorNotes}
-                  onChange={(e) => {
-                    setSupervisorNotes(e.target.value);
-                    setIsDirty(true);
-                  }}
-                  maxLength={300}
-                  placeholder="Catatan evaluasi pengawas untuk arsip kartu rapor (opsional, misal: pertahankan akurasi WMS, tingkatkan kecepatan bongkar)..."
-                  className="w-full bg-zinc-950 border border-zinc-800 focus:border-emerald-500 rounded-xl px-3 py-2 text-[11px] text-zinc-200 placeholder-zinc-600 focus:outline-none transition"
-                />
-              </div>
             </div>
           )}
-        </div>
 
-        {/* Save error alert (server/network failure while draft preserved) */}
-        {saveError && (
-          <div className="bg-rose-950/90 border-b border-rose-500/40 px-6 py-2.5 text-rose-200 text-xs flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-              <span>{saveError}</span>
+          {/* Filter Bar */}
+          <div className="px-3 sm:px-6 py-3 bg-zinc-900 border-b border-zinc-800 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-1.5 overflow-x-auto" style={{ scrollbarWidth: 'none' }}>
+              <span className="text-xs font-bold text-zinc-300 flex items-center gap-1 shrink-0 mr-1">
+                <Filter className="w-3.5 h-3.5 text-zinc-400" /> Filter:
+              </span>
+              {competencyTypes.map((type) => (
+                <button
+                  key={type}
+                  type="button"
+                  onClick={() => setSelectedType(type)}
+                  className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition ${
+                    selectedType === type
+                      ? 'bg-emerald-600 text-white shadow-sm'
+                      : 'bg-zinc-800 text-zinc-300 hover:text-white border border-zinc-700'
+                  }`}
+                >
+                  {type}
+                </button>
+              ))}
             </div>
-            <button type="button" onClick={() => setSaveError(null)} className="text-rose-400 font-bold shrink-0">✕</button>
-          </div>
-        )}
-
-        {/* Validation error alert */}
-        {validationError && (
-          <div className="bg-rose-950/80 border-b border-rose-500/30 px-6 py-2 text-rose-300 text-xs flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-              <span>{validationError}</span>
-            </div>
-            <button type="button" onClick={() => setValidationError(null)} className="text-rose-400 font-bold">✕</button>
-          </div>
-        )}
-
-        {/* Rules guide expansion panel */}
-        {showRulesGuide && (
-          <div className="bg-zinc-950/95 border-b border-zinc-800 p-4 animate-fade-in relative z-20 shadow-xl">
-            <div className="flex items-center justify-between mb-3 pb-2 border-b border-zinc-800/80">
-              <div className="flex items-center gap-2">
-                <HelpCircle className="w-4 h-4 text-cyan-400" />
-                <h4 className="font-bold text-xs text-white uppercase tracking-wider">Acuan Penilaian Matrix (Level 1 – 5)</h4>
-              </div>
-              <button
-                onClick={() => setShowRulesGuide(false)}
-                className="text-[11px] text-zinc-400 hover:text-white flex items-center gap-1 font-semibold transition"
-              >
-                Tutup Acuan ✕
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
-              {scoringRules.map((rule) => {
-                const colorMap: Record<number, { border: string; badge: string; text: string }> = {
-                  1: { border: 'border-zinc-800', badge: 'bg-zinc-800 text-zinc-300', text: 'text-zinc-400' },
-                  2: { border: 'border-blue-900/40', badge: 'bg-blue-950 text-blue-400', text: 'text-blue-300' },
-                  3: { border: 'border-amber-900/40', badge: 'bg-amber-950 text-amber-400', text: 'text-amber-300' },
-                  4: { border: 'border-indigo-900/40', badge: 'bg-indigo-950 text-indigo-400', text: 'text-indigo-300' },
-                  5: { border: 'border-emerald-900/40', badge: 'bg-emerald-950 text-emerald-400', text: 'text-emerald-300' },
-                };
-                const style = colorMap[rule.level] || colorMap[1];
-                const lines = rule.description.replace(/\\n/g, '\n').split('\n').map((s) => s.trim()).filter(Boolean);
-
-                return (
-                  <div key={rule.level} className={`p-3 rounded-xl bg-zinc-900/90 border ${style.border} flex flex-col justify-between`}>
-                    <div>
-                      <div className="flex items-center justify-between mb-1.5">
-                        <span className={`text-[10px] font-black px-2 py-0.5 rounded-md ${style.badge}`}>
-                          Level {rule.level}
-                        </span>
-                        <span className="text-[11px] font-bold text-white">{rule.name}</span>
-                      </div>
-                      <div className="space-y-1 mt-1">
-                        {lines.map((lineText, idx) => (
-                          <p key={idx} className="text-[11px] text-zinc-300 leading-snug">
-                            {lineText}
-                          </p>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* Filter Bar */}
-        <div className="px-6 py-3 bg-zinc-900 border-b border-zinc-800 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-1.5 overflow-x-auto" style={{ scrollbarWidth: 'none' }}>
-            <span className="text-xs font-bold text-zinc-400 flex items-center gap-1 shrink-0 mr-1">
-              <Filter className="w-3.5 h-3.5 text-zinc-500" /> Filter:
+            <span className="text-xs text-zinc-400 shrink-0 hidden sm:inline">
+              Menampilkan {filteredItems.length} item
             </span>
-            {competencyTypes.map((type) => (
-              <button
-                key={type}
-                onClick={() => setSelectedType(type)}
-                className={`px-3 py-1 rounded-md text-[11px] font-bold whitespace-nowrap transition ${
-                  selectedType === type
-                    ? 'bg-emerald-600 text-white'
-                    : 'bg-zinc-800 text-zinc-400 hover:text-white border border-zinc-700'
-                }`}
-              >
-                {type}
-              </button>
-            ))}
           </div>
-          <span className="text-[11px] text-zinc-500 shrink-0 hidden sm:inline">
-            Menampilkan {filteredItems.length} item
-          </span>
-        </div>
 
-        {/* Item List Form */}
-        <div className="p-6 overflow-y-auto space-y-3 flex-1 min-h-0 custom-scrollbar bg-zinc-950/40">
-          {filteredItems.map((item, idx) => {
-            const maxForRole = item.maxScores[roleColumnKey] ?? 0;
-            const currentScore = scores[item.id] ?? 0;
-            const isRelevant = maxForRole > 0;
+          {/* Item List Form (berada di dalam Single Scrollable Body, tanpa nested overflow) */}
+          <div className="px-3 sm:px-6 py-3 sm:py-4 space-y-3">
+            {filteredItems.map((item, idx) => {
+              const maxForRole = item.maxScores[roleColumnKey] ?? 0;
+              const currentScore = scores[item.id] ?? 0;
+              const isRelevant = maxForRole > 0;
+              const quickScores = isRelevant && maxForRole <= 10
+                ? Array.from({ length: Math.floor(maxForRole) + 1 }, (_, n) => n)
+                : [];
 
-            return (
-              <div
-                key={item.id}
-                className={`p-4 rounded-xl border transition ${
-                  isRelevant
-                    ? 'bg-zinc-900 border-zinc-800'
-                    : 'bg-zinc-950/40 border-zinc-900 opacity-60'
-                }`}
-              >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  
-                  {/* Item Description */}
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2 mb-1 flex-wrap">
-                      <span className="text-[10px] font-bold px-2 py-0.5 bg-zinc-800 text-emerald-400 rounded border border-zinc-700 uppercase">
-                        {item.type}
-                      </span>
-                      <span className="text-[10px] text-zinc-400 font-semibold">{item.category}</span>
-                      <span className="text-[10px] text-zinc-500 font-mono">#{idx + 1}</span>
+              return (
+                <div
+                  key={item.id}
+                  className={`p-3.5 sm:p-4 rounded-xl border transition ${
+                    isRelevant
+                      ? 'bg-zinc-900 border-zinc-800'
+                      : 'bg-zinc-950/40 border-zinc-900 opacity-60'
+                  }`}
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+
+                    {/* Item Description */}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 mb-1.5 flex-wrap">
+                        <span className="text-[11px] font-bold px-2 py-0.5 bg-zinc-800 text-emerald-400 rounded border border-zinc-700 uppercase">
+                          {item.type}
+                        </span>
+                        <span className="text-[11px] text-zinc-300 font-semibold">{item.category}</span>
+                        <span className="text-[11px] text-zinc-400 font-mono">#{idx + 1}</span>
+                        <span className="text-[11px] font-black text-amber-400 font-mono sm:hidden ml-auto">
+                          Maks {maxForRole}
+                        </span>
+                      </div>
+
+                      <h4 className="font-bold text-white text-sm sm:text-xs leading-snug break-words">{item.title}</h4>
+                      <p className="text-xs text-zinc-300 sm:text-zinc-400 mt-1 leading-relaxed break-words">{item.definition}</p>
                     </div>
 
-                    <h4 className="font-bold text-white text-xs leading-snug">{item.title}</h4>
-                    <p className="text-[11px] text-zinc-400 mt-1 leading-relaxed">{item.definition}</p>
+                    {/* Input Score Field — 1-Tap Quick Buttons + Compact Decimal Input */}
+                    <div className="shrink-0 flex flex-col sm:items-end gap-2 border-t sm:border-t-0 pt-2.5 sm:pt-0 border-zinc-800">
+                      <div className="hidden sm:flex items-center gap-1.5 text-right">
+                        <span className="text-[11px] text-zinc-400 font-bold">Maks Peran:</span>
+                        <span className="text-xs font-black text-amber-400 font-mono">{maxForRole} Poin</span>
+                      </div>
+
+                      {isRelevant ? (
+                        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2">
+                          {/* Deretan tombol tap cepat 0..maxForRole untuk HP/PDA */}
+                          {quickScores.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={`Pilih cepat skor ${item.title}`}>
+                              {quickScores.map((scoreOption) => {
+                                const isActive = Math.abs(currentScore - scoreOption) < 0.001;
+                                const isHighTier = scoreOption > 0 && scoreOption >= Math.ceil(maxForRole * 0.6);
+                                return (
+                                  <button
+                                    key={scoreOption}
+                                    type="button"
+                                    onClick={() => handleScoreChange(item.id, String(scoreOption), maxForRole)}
+                                    aria-pressed={isActive}
+                                    aria-label={`Set nilai ${scoreOption} dari ${maxForRole}`}
+                                    className={`min-w-[38px] min-h-[38px] px-2 rounded-lg text-sm font-black font-mono border transition active:scale-95 ${
+                                      isActive
+                                        ? isHighTier
+                                          ? 'bg-emerald-600 text-white border-emerald-400 shadow-sm'
+                                          : 'bg-amber-600 text-white border-amber-400 shadow-sm'
+                                        : 'bg-zinc-950 text-zinc-300 border-zinc-700 hover:border-zinc-500 hover:text-white'
+                                    }`}
+                                  >
+                                    {scoreOption}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+
+                          {/* Input angka kompak untuk nilai desimal (.5) */}
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="number"
+                              inputMode="decimal"
+                              min="0"
+                              max={maxForRole}
+                              step="0.5"
+                              value={currentScore}
+                              onChange={(e) => handleScoreChange(item.id, e.target.value, maxForRole)}
+                              aria-label={`Input nilai desimal ${item.title}`}
+                              className={`w-16 min-h-[38px] px-2 py-1.5 text-center font-bold text-sm font-mono rounded-lg border transition focus:outline-none ${
+                                currentScore > maxForRole
+                                  ? 'bg-rose-950 border-rose-500 text-rose-300'
+                                  : 'bg-zinc-950 border-zinc-700 text-white focus:border-emerald-500'
+                              }`}
+                            />
+                            <span className="text-xs text-zinc-400 font-bold font-mono">/ {maxForRole}</span>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-between sm:justify-end gap-2">
+                          <span className="text-xs text-zinc-500 font-medium">Tidak berlaku untuk peran ini</span>
+                          <span className="text-xs text-zinc-500 font-bold font-mono">0 / 0</span>
+                        </div>
+                      )}
+                    </div>
+
                   </div>
-
-                  {/* Input Score Field */}
-                  <div className="shrink-0 flex items-center gap-3 border-t sm:border-t-0 pt-2 sm:pt-0 border-zinc-800">
-                    <div className="text-right">
-                      <div className="text-[10px] text-zinc-500 font-bold">Maks Peran</div>
-                      <div className="text-xs font-black text-amber-400 font-mono">{maxForRole} Poin</div>
-                    </div>
-
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type="number"
-                        min="0"
-                        max={maxForRole}
-                        step="0.5"
-                        disabled={!isRelevant}
-                        value={currentScore}
-                        onChange={(e) => handleScoreChange(item.id, e.target.value, maxForRole)}
-                        className={`w-16 px-2.5 py-1.5 text-center font-bold text-xs font-mono rounded-xl border transition focus:outline-none ${
-                          !isRelevant
-                            ? 'bg-zinc-950 border-zinc-900 text-zinc-600 cursor-not-allowed'
-                            : currentScore > maxForRole
-                            ? 'bg-rose-950 border-rose-500 text-rose-300'
-                            : 'bg-zinc-950 border-zinc-700 text-white focus:border-emerald-500'
-                        }`}
-                      />
-                      <span className="text-xs text-zinc-500 font-bold">/ {maxForRole}</span>
-                    </div>
-                  </div>
-
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
+
         </div>
 
-        {/* Modal Footer */}
-        <div className="px-6 py-3.5 bg-zinc-950 border-t border-zinc-800 flex items-center justify-between gap-3 text-xs text-zinc-500">
-          <span>
-            Acuan evaluasi berdasarkan MATRIX KOMPETENSI.xlsx · Auto-save draft lokal aktif
-          </span>
+        {/* LAYER 3: Sticky Bottom Action Bar (shrink-0, compact, selalu terlihat di HP/PDA) */}
+        <div className="px-3 sm:px-6 py-2.5 sm:py-3 bg-zinc-950/95 border-t border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4 shrink-0 shadow-[0_-8px_24px_rgba(0,0,0,0.45)]">
+          <div className="flex items-center justify-between sm:justify-start gap-2.5 sm:gap-3 min-w-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 font-mono text-xs flex-wrap">
+              <span className="text-zinc-400">
+                B:<strong className="text-zinc-100 ml-0.5">{loadingBehavior ? '…' : projectedBehavior}</strong>
+              </span>
+              <span className="text-zinc-600">/</span>
+              <span className="text-zinc-400">
+                I:<strong className={`ml-0.5 ${finalIntegrityScore === null ? 'text-amber-400' : 'text-zinc-100'}`}>
+                  {finalIntegrityScore !== null ? finalIntegrityScore : `${filledIntegrityCount}/4`}
+                </strong>
+              </span>
+              <span className="text-zinc-600">/</span>
+              <span className="text-zinc-400">
+                Bn:<strong className="text-zinc-100 ml-0.5">{projectedBenchmark}</strong>
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span className="text-zinc-500 text-xs">→</span>
+              <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">BIB</span>
+              {projectedTotalBib !== null ? (
+                <span className={`text-sm sm:text-base font-black font-mono px-2 py-0.5 rounded-md border ${
+                  projectedTotalBib >= 80
+                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
+                    : projectedTotalBib >= 70
+                    ? 'bg-amber-500/15 text-amber-300 border-amber-500/35'
+                    : 'bg-rose-500/15 text-rose-300 border-rose-500/35'
+                }`}>
+                  {projectedTotalBib.toFixed(1)}
+                </span>
+              ) : (
+                <span className="text-sm font-black font-mono px-2 py-0.5 rounded-md border bg-amber-500/10 text-amber-300 border-amber-500/30">
+                  —
+                </span>
+              )}
+            </div>
+            <span className="hidden lg:inline text-[11px] text-zinc-500 truncate">
+              · Auto-save draft lokal aktif
+            </span>
+          </div>
+
           <button
             type="button"
             onClick={handleSave}
             disabled={saving}
-            className={`px-4 py-2 disabled:opacity-50 text-white font-bold rounded-xl transition shrink-0 ${
+            className={`w-full sm:w-auto min-h-[44px] px-5 py-2.5 disabled:opacity-50 text-white font-bold text-sm rounded-xl transition flex items-center justify-center gap-2 shrink-0 shadow-md active:scale-[0.99] ${
               isUsingBackdate
                 ? 'bg-amber-600 hover:bg-amber-500'
                 : 'bg-emerald-600 hover:bg-emerald-500'
             }`}
           >
-            {saving
-              ? 'Menyimpan…'
-              : isUsingBackdate
-                ? `Simpan Backdate (${selectedAuditDate})`
-                : 'Simpan Perubahan'}
+            <Save className="w-4 h-4 shrink-0" />
+            <span>
+              {saving
+                ? 'Menyimpan…'
+                : isUsingBackdate
+                  ? `Simpan Backdate (${selectedAuditDate})`
+                  : 'Simpan Penilaian'}
+            </span>
           </button>
         </div>
 

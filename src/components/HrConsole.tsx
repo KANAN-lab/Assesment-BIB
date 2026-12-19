@@ -82,6 +82,11 @@ export const HrConsole: React.FC<HrConsoleProps> = ({
     });
   }, [operationalWorkers, search, selectedDivision]);
 
+  const pagedWorkers = useMemo(() => {
+    const safePage = Math.min(tablePage, Math.max(1, Math.ceil(filteredWorkers.length / tablePageSize)));
+    return filteredWorkers.slice((safePage - 1) * tablePageSize, safePage * tablePageSize);
+  }, [filteredWorkers, tablePage, tablePageSize]);
+
   const divisions = useMemo(() => {
     const set = new Set<string>();
     operationalWorkers.forEach((w) => {
@@ -124,22 +129,22 @@ export const HrConsole: React.FC<HrConsoleProps> = ({
           </div>
 
           {/* Quick Vital Stats Strip */}
-          <div className="grid grid-cols-3 gap-2.5 shrink-0">
-            <div className="bg-zinc-900/90 border border-zinc-800 px-3 py-2 rounded-xl text-center min-w-[100px]">
-              <div className="text-[9px] text-zinc-500 font-bold uppercase">Total Karyawan</div>
-              <div className="text-sm sm:text-base font-black text-purple-400">
+          <div className="grid grid-cols-3 gap-2 sm:gap-2.5 w-full lg:w-auto shrink-0">
+            <div className="bg-zinc-900/90 border border-zinc-800 p-2.5 sm:p-3 rounded-xl text-center min-w-0">
+              <div className="text-[9px] text-zinc-500 font-bold uppercase leading-tight">Total Karyawan</div>
+              <div className="text-sm sm:text-base font-black text-purple-400 mt-0.5">
                 {operationalWorkers.length} <span className="text-[10px] font-normal text-zinc-500">Staf</span>
               </div>
             </div>
-            <div className="bg-zinc-900/90 border border-zinc-800 px-3 py-2 rounded-xl text-center min-w-[100px]">
-              <div className="text-[9px] text-zinc-500 font-bold uppercase">Rata-rata BIB</div>
-              <div className="text-sm sm:text-base font-black text-emerald-400">
+            <div className="bg-zinc-900/90 border border-zinc-800 p-2.5 sm:p-3 rounded-xl text-center min-w-0">
+              <div className="text-[9px] text-zinc-500 font-bold uppercase leading-tight">Rata-rata BIB</div>
+              <div className="text-sm sm:text-base font-black text-emerald-400 mt-0.5">
                 {avgBibScore} <span className="text-[10px] font-normal text-zinc-500">/ 100</span>
               </div>
             </div>
-            <div className="bg-zinc-900/90 border border-zinc-800 px-3 py-2 rounded-xl text-center min-w-[100px]">
-              <div className="text-[9px] text-zinc-500 font-bold uppercase">Divisi Terdata</div>
-              <div className="text-sm sm:text-base font-black text-indigo-400">
+            <div className="bg-zinc-900/90 border border-zinc-800 p-2.5 sm:p-3 rounded-xl text-center min-w-0">
+              <div className="text-[9px] text-zinc-500 font-bold uppercase leading-tight">Divisi Terdata</div>
+              <div className="text-sm sm:text-base font-black text-indigo-400 mt-0.5">
                 {divisions.length} <span className="text-[10px] font-normal text-zinc-500">Divisi</span>
               </div>
             </div>
@@ -262,7 +267,7 @@ export const HrConsole: React.FC<HrConsoleProps> = ({
                 <select
                   value={selectedDivision}
                   onChange={(e) => setSelectedDivision(e.target.value)}
-                  className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-purple-500"
+                  className="flex-1 min-w-0 sm:flex-initial bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-purple-500"
                 >
                   <option value="all">Semua Divisi ({operationalWorkers.length})</option>
                   {divisions.map((d) => (
@@ -280,9 +285,73 @@ export const HrConsole: React.FC<HrConsoleProps> = ({
               </div>
             </div>
 
-            {/* Workers Competency Table */}
+            {/* Workers Competency List (Mobile Cards + Desktop Table) */}
             <div className="card overflow-hidden">
-              <div className="overflow-x-auto">
+              {/* Mobile Card View */}
+              <div className="md:hidden divide-y divide-zinc-800/70">
+                {pagedWorkers.map((w) => (
+                  <div key={w.id} className="p-3.5 space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <WorkerAvatar src={w.avatar} name={w.name} className="w-9 h-9 rounded-xl ring-1 ring-zinc-700 shrink-0" />
+                        <div className="min-w-0">
+                          <div className="font-bold text-white text-xs leading-snug break-words">{w.name}</div>
+                          <div className="text-[10px] text-zinc-500 font-mono truncate">NIP: {w.employeeId}</div>
+                          <div className="text-[11px] text-zinc-300 mt-0.5 break-words">
+                            {w.role} · <span className="text-zinc-400">Divisi {w.division}</span>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="text-[9px] text-zinc-500 font-bold uppercase">Total BIB</div>
+                        <div className="text-lg font-black text-emerald-400 font-mono leading-tight">
+                          {(w.bibScores?.totalScore || 0).toFixed(1)}
+                        </div>
+                        <span
+                          className="text-[9px] font-bold px-1.5 py-0.5 rounded-md inline-block mt-1"
+                          style={SystemConfigService.getTierBadgeStyle(w.tier)}
+                        >
+                          {w.tier}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 text-center bg-zinc-950/80 border border-zinc-800/70 rounded-xl p-2">
+                      <div>
+                        <div className="text-[9px] text-zinc-500 uppercase font-bold">Behavior</div>
+                        <div className="text-xs font-mono font-bold text-zinc-200">{w.bibScores?.behavior || 0}</div>
+                      </div>
+                      <div className="border-x border-zinc-800/70">
+                        <div className="text-[9px] text-zinc-500 uppercase font-bold">Integrity</div>
+                        <div className="text-xs font-mono font-bold text-zinc-200">{w.bibScores?.integrity || 0}</div>
+                      </div>
+                      <div>
+                        <div className="text-[9px] text-zinc-500 uppercase font-bold">Benchmark</div>
+                        <div className="text-xs font-mono font-bold text-zinc-200">{w.bibScores?.benchmark || 0}</div>
+                      </div>
+                    </div>
+
+                    {onOpenMatrixAudit && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenMatrixAudit(w)}
+                        className="min-h-[40px] w-full sm:w-auto px-4 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-xl font-bold text-xs transition shadow-sm flex items-center justify-center"
+                        title="Audit Matriks Kompetensi"
+                      >
+                        Audit Matriks
+                      </button>
+                    )}
+                  </div>
+                ))}
+                {filteredWorkers.length === 0 && (
+                  <div className="px-4 py-8 text-center text-xs text-zinc-500">
+                    Tidak ditemukan karyawan yang sesuai dengan kriteria pencarian.
+                  </div>
+                )}
+              </div>
+
+              {/* Desktop Table View */}
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-zinc-900/80 border-b border-zinc-800 text-zinc-400 font-bold uppercase text-[10px]">
                     <tr>
@@ -297,10 +366,7 @@ export const HrConsole: React.FC<HrConsoleProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-zinc-800/60">
-                    {(() => {
-                      const safePage = Math.min(tablePage, Math.max(1, Math.ceil(filteredWorkers.length / tablePageSize)));
-                      return filteredWorkers.slice((safePage - 1) * tablePageSize, safePage * tablePageSize);
-                    })().map((w) => (
+                    {pagedWorkers.map((w) => (
                       <tr key={w.id} className="hover:bg-zinc-900/40 transition">
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-2.5">
