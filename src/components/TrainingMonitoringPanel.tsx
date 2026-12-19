@@ -11,13 +11,29 @@ import {
   User,
   Calendar,
   Layers,
-  Filter
+  Filter,
+  TrendingUp,
+  Download,
 } from 'lucide-react';
 import { TrainingAssignmentService, TrainingAssignmentRecord } from '../domain/TrainingAssignmentService';
 import { WorkerProfile } from '../types/assessment';
 import { NotificationEngine } from '../domain/NotificationEngine';
 import { supabase } from '../lib/supabaseClient';
 import { PaginationBar } from './ui/PaginationBar';
+
+interface SopEffectivenessRecord {
+  workerId: string;
+  sopId: string;
+  sopCode?: string;
+  sopTitle?: string;
+  preTestScore?: number;
+  postTestScore?: number;
+  postTestAttempts?: number;
+  learningGain?: number;
+  quizScore?: number;
+  isCompleted: boolean;
+  completedAt?: string;
+}
 
 interface TrainingMonitoringPanelProps {
   workers?: WorkerProfile[];
@@ -29,6 +45,7 @@ export const TrainingMonitoringPanel: React.FC<TrainingMonitoringPanelProps> = (
   currentUserName = 'Supervisor Logistik',
 }) => {
   const [assignments, setAssignments] = useState<TrainingAssignmentRecord[]>([]);
+  const [sopProgressList, setSopProgressList] = useState<SopEffectivenessRecord[]>([]);
   const [isSyncing, setIsSyncing] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'completed' | 'overdue'>('all');
@@ -46,10 +63,50 @@ export const TrainingMonitoringPanel: React.FC<TrainingMonitoringPanelProps> = (
     setAssignments(list);
   };
 
+  const fetchSopEffectiveness = async () => {
+    try {
+      const [{ data: progData }, { data: modData }] = await Promise.all([
+        supabase
+          .from('worker_sop_progress')
+          .select('worker_id, sop_id, quiz_score, pre_test_score, post_test_score, post_test_attempts, learning_gain, is_completed, completed_at')
+          .order('completed_at', { ascending: false })
+          .limit(300),
+        supabase.from('sop_modules').select('id, code, title'),
+      ]);
+
+      if (!progData) return;
+      const modMap = new Map<string, { code: string; title: string }>();
+      (modData || []).forEach((m: any) => modMap.set(m.id, { code: m.code, title: m.title }));
+
+      const parsed: SopEffectivenessRecord[] = progData.map((r: any) => {
+        const mod = modMap.get(r.sop_id);
+        return {
+          workerId: r.worker_id,
+          sopId: r.sop_id,
+          sopCode: mod?.code || r.sop_id,
+          sopTitle: mod?.title || r.sop_id,
+          preTestScore: r.pre_test_score !== null && r.pre_test_score !== undefined ? Number(r.pre_test_score) : undefined,
+          postTestScore: r.post_test_score !== null && r.post_test_score !== undefined ? Number(r.post_test_score) : undefined,
+          postTestAttempts: r.post_test_attempts !== null && r.post_test_attempts !== undefined ? Number(r.post_test_attempts) : undefined,
+          learningGain: r.learning_gain !== null && r.learning_gain !== undefined ? Number(r.learning_gain) : undefined,
+          quizScore: r.quiz_score !== null && r.quiz_score !== undefined ? Number(r.quiz_score) : undefined,
+          isCompleted: !!r.is_completed,
+          completedAt: r.completed_at || undefined,
+        };
+      });
+      setSopProgressList(parsed);
+    } catch {
+      // Non-blocking fallback jika kolom pre/post belum dimigrasi
+    }
+  };
+
   const syncFromCloud = async () => {
     setIsSyncing(true);
     try {
-      const list = await TrainingAssignmentService.fetchFromSupabase();
+      const [list] = await Promise.all([
+        TrainingAssignmentService.fetchFromSupabase(),
+        fetchSopEffectiveness(),
+      ]);
       setAssignments(list);
     } finally {
       setIsSyncing(false);
@@ -108,6 +165,24 @@ export const TrainingMonitoringPanel: React.FC<TrainingMonitoringPanelProps> = (
     }
   };
 
+  // Peta cepat hasil Pre/Post-Test per (workerId, sopId/sopCode)
+  const effectivenessMap = useMemo(() => {
+    const map = new Map<string, SopEffectivenessRecord>();
+    sopProgressList.forEach((p) => {
+      map.set(`${p.workerId}::${p.sopId}`, p);
+      if (p.sopCode) map.set(`${p.workerId}::${p.sopCode.toUpperCase()}`, p);
+    });
+    return map;
+  }, [sopProgressList]);
+
+  const prePostRecords = useMemo(
+    () =>
+      sopProgressList.filter(
+        (p) => p.preTestScore !== undefined || p.postTestScore !== undefined
+      ),
+    [sopProgressList]
+  );
+
   // Metric Tiles Summary
   const stats = useMemo(() => {
     const total = assignments.length;
@@ -115,8 +190,42 @@ export const TrainingMonitoringPanel: React.FC<TrainingMonitoringPanelProps> = (
     const active = assignments.filter((a) => !a.isCompleted).length;
     const overdue = assignments.filter((a) => checkIsOverdue(a)).length;
     const completionRate = total > 0 ? Math.round((completed / total) * 100) : 100;
-    return { total, completed, active, overdue, completionRate };
-  }, [assignments]);
+    const gainItems = prePostRecords.filter((p) => p.learningGain !== undefined);
+    const avgLearningGain =
+      gainItems.length > 0
+        ? Math.round(gainItems.reduce((s, r) => s + (r.learningGain || 0), 0) / gainItems.length)
+        : null;
+    return { total, completed, active, overdue, completionRate, avgLearningGain, gainSampleCount: gainItems.length };
+  }, [assignments, prePostRecords]);
+
+  const handleExportEffectivenessCsv = () => {
+    if (prePostRecords.length === 0) return;
+    const workerMap = new Map(workers.map((w) => [w.id, w]));
+    const headers = ['Worker ID', 'Nama Pekerja', 'Divisi', 'Kode SOP', 'Judul SOP', 'Pre-Test (%)', 'Post-Test (%)', 'Learning Gain (%)', 'Percobaan', 'Selesai Pada'];
+    const rows = prePostRecords.map((r) => {
+      const w = workerMap.get(r.workerId);
+      return [
+        r.workerId,
+        `"${(w?.name || r.workerId).replace(/"/g, '""')}"`,
+        w?.division || '-',
+        r.sopCode || r.sopId,
+        `"${(r.sopTitle || r.sopId).replace(/"/g, '""')}"`,
+        r.preTestScore ?? '',
+        r.postTestScore ?? '',
+        r.learningGain ?? '',
+        r.postTestAttempts ?? 1,
+        r.completedAt ? new Date(r.completedAt).toLocaleString('id-ID') : '-',
+      ].join(',');
+    });
+    const csv = '\uFEFF' + [headers.join(','), ...rows].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Efektivitas_Training_PrePost_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   // Unique Divisions
   const divisions = useMemo(() => {
@@ -228,7 +337,7 @@ export const TrainingMonitoringPanel: React.FC<TrainingMonitoringPanelProps> = (
       </div>
 
       {/* Summary KPI Tiles */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         <div className="bg-zinc-950 p-4 rounded-xl border border-zinc-800">
           <div className="text-[10px] uppercase font-bold text-zinc-500 mb-1">Total Penugasan</div>
           <div className="text-2xl font-black text-white">{stats.total}</div>
@@ -251,6 +360,22 @@ export const TrainingMonitoringPanel: React.FC<TrainingMonitoringPanelProps> = (
           <div className="text-[10px] uppercase font-bold text-rose-500 mb-1">Lewat Tenggat (Overdue)</div>
           <div className="text-2xl font-black text-rose-400">{stats.overdue}</div>
           <p className="text-[10px] text-rose-500/80 mt-1">Perlu tindakan/briefing langsung</p>
+        </div>
+
+        <div className="bg-zinc-950 p-4 rounded-xl border border-cyan-500/30 col-span-2 lg:col-span-1">
+          <div className="text-[10px] uppercase font-bold text-cyan-400 mb-1 flex items-center gap-1">
+            <TrendingUp className="w-3 h-3" /> Learning Gain
+          </div>
+          <div className="text-2xl font-black text-cyan-300">
+            {stats.avgLearningGain !== null
+              ? `${stats.avgLearningGain >= 0 ? '+' : ''}${stats.avgLearningGain}%`
+              : '—'}
+          </div>
+          <p className="text-[10px] text-zinc-500 mt-1">
+            {stats.gainSampleCount > 0
+              ? `Rata-rata Pre→Post (${stats.gainSampleCount} sesi)`
+              : 'Belum ada data Pre/Post-Test'}
+          </p>
         </div>
       </div>
 
@@ -324,6 +449,7 @@ export const TrainingMonitoringPanel: React.FC<TrainingMonitoringPanelProps> = (
                   <th className="py-3 px-4">Divisi</th>
                   <th className="py-3 px-4">Modul Penugasan</th>
                   <th className="py-3 px-4">Kategori & Gap</th>
+                  <th className="py-3 px-4">Evaluasi Pre → Post</th>
                   <th className="py-3 px-4">Tenggat Waktu</th>
                   <th className="py-3 px-4">Status</th>
                   <th className="py-3 px-4 text-right">Aksi</th>
@@ -335,6 +461,9 @@ export const TrainingMonitoringPanel: React.FC<TrainingMonitoringPanelProps> = (
                   return filteredAssignments.slice((safePage - 1) * pageSize, safePage * pageSize);
                 })().map((item) => {
                   const isOverdue = checkIsOverdue(item);
+                  const eff =
+                    (item.moduleId ? effectivenessMap.get(`${item.workerId}::${item.moduleId}`) : undefined) ||
+                    effectivenessMap.get(`${item.workerId}::${(item.moduleCode || '').toUpperCase()}`);
 
                   return (
                     <tr key={item.id} className="hover:bg-zinc-900/40 transition">
@@ -363,6 +492,33 @@ export const TrainingMonitoringPanel: React.FC<TrainingMonitoringPanelProps> = (
                           <span className="text-[10px] text-rose-400 font-semibold">
                             Gap Skor: {item.gapPercentage}%
                           </span>
+                        )}
+                      </td>
+
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        {eff && eff.preTestScore !== undefined && eff.postTestScore !== undefined ? (
+                          <div className="space-y-0.5">
+                            <div className="font-mono text-[11px] font-bold text-white">
+                              {eff.preTestScore}% → <span className="text-emerald-400">{eff.postTestScore}%</span>
+                            </div>
+                            {eff.learningGain !== undefined && (
+                              <span
+                                className={`inline-block text-[9px] font-black px-1.5 py-0.5 rounded border ${
+                                  eff.learningGain > 0
+                                    ? 'bg-emerald-950/70 text-emerald-300 border-emerald-700/50'
+                                    : 'bg-zinc-800 text-zinc-400 border-zinc-700'
+                                }`}
+                              >
+                                {eff.learningGain > 0 ? `+${eff.learningGain}% Gain` : `${eff.learningGain}%`}
+                              </span>
+                            )}
+                          </div>
+                        ) : eff && (eff.postTestScore !== undefined || (eff.isCompleted && eff.quizScore !== undefined)) ? (
+                          <span className="font-mono text-[11px] font-bold text-cyan-300">
+                            Post {eff.postTestScore ?? eff.quizScore}%
+                          </span>
+                        ) : (
+                          <span className="text-zinc-600 text-[11px]">—</span>
                         )}
                       </td>
 
@@ -432,6 +588,86 @@ export const TrainingMonitoringPanel: React.FC<TrainingMonitoringPanelProps> = (
           itemLabel="penugasan training"
         />
       </div>
+
+      {/* Rekap Efektivitas Pelatihan Pre-Test vs Post-Test (ISO 9001 Kl. 7.2) */}
+      {prePostRecords.length > 0 && (
+        <div className="bg-zinc-950 rounded-xl border border-zinc-800 overflow-hidden">
+          <div className="p-4 border-b border-zinc-800 flex flex-wrap items-center justify-between gap-2 bg-zinc-900/50">
+            <div>
+              <h3 className="text-xs font-black text-white flex items-center gap-1.5">
+                <TrendingUp className="w-4 h-4 text-cyan-400" />
+                <span>Rekap Efektivitas Pelatihan SOP (Pre-Test vs Post-Test · ISO 9001 Kl. 7.2)</span>
+              </h3>
+              <p className="text-[11px] text-zinc-400 mt-0.5">
+                Bukti terukur peningkatan pemahaman pekerja sebelum dan sesudah membaca dokumen SOP.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleExportEffectivenessCsv}
+              className="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 text-[11px] font-bold inline-flex items-center gap-1.5 transition"
+            >
+              <Download className="w-3.5 h-3.5 text-cyan-400" />
+              <span>Export CSV Efektivitas</span>
+            </button>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-zinc-800/80 bg-zinc-900/40 text-[10px] uppercase font-bold text-zinc-400">
+                  <th className="py-2.5 px-4">Pekerja</th>
+                  <th className="py-2.5 px-4">Modul SOP</th>
+                  <th className="py-2.5 px-4 text-center">Pre-Test</th>
+                  <th className="py-2.5 px-4 text-center">Post-Test</th>
+                  <th className="py-2.5 px-4 text-center">Learning Gain</th>
+                  <th className="py-2.5 px-4 text-center">Percobaan</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-800/60">
+                {prePostRecords.slice(0, 20).map((r) => {
+                  const w = workers.find((x) => x.id === r.workerId);
+                  return (
+                    <tr key={`${r.workerId}-${r.sopId}`} className="hover:bg-zinc-900/40">
+                      <td className="py-2.5 px-4">
+                        <div className="font-bold text-white">{w?.name || r.workerId}</div>
+                        <div className="text-[10px] text-zinc-500">{w?.division || '—'}</div>
+                      </td>
+                      <td className="py-2.5 px-4">
+                        <div className="font-semibold text-zinc-200 line-clamp-1">{r.sopTitle}</div>
+                        <div className="text-[10px] font-mono text-cyan-400">{r.sopCode}</div>
+                      </td>
+                      <td className="py-2.5 px-4 text-center font-mono text-sky-300 font-bold">
+                        {r.preTestScore !== undefined ? `${r.preTestScore}%` : '—'}
+                      </td>
+                      <td className="py-2.5 px-4 text-center font-mono text-emerald-300 font-bold">
+                        {r.postTestScore !== undefined ? `${r.postTestScore}%` : '—'}
+                      </td>
+                      <td className="py-2.5 px-4 text-center">
+                        {r.learningGain !== undefined ? (
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-mono font-black border ${
+                              r.learningGain > 0
+                                ? 'bg-emerald-950/70 text-emerald-300 border-emerald-700/50'
+                                : 'bg-zinc-800 text-zinc-300 border-zinc-700'
+                            }`}
+                          >
+                            {r.learningGain > 0 ? `+${r.learningGain}%` : `${r.learningGain}%`}
+                          </span>
+                        ) : (
+                          <span className="text-zinc-600">—</span>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-4 text-center font-mono text-zinc-400">
+                        {r.postTestAttempts ?? 1}×
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

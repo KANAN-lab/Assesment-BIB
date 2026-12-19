@@ -25,7 +25,6 @@ import {
   formatPeriodMonthLabel,
   buildMonthlyBatchMatrix,
   exportMonthlyBatchCSV,
-  isBackdatedSession,
   type MonthlyBatchRow,
 } from '../lib/auditSessionService';
 import { fetchAuditHistory, type AuditHistoryEntry } from '../lib/supabaseService';
@@ -257,11 +256,6 @@ export const AuditHistoryBatchPanel: React.FC<AuditHistoryBatchPanelProps> = ({
                   timeZone: 'Asia/Jakarta',
                 })}
               </span>
-              {isBackdatedSession(s) && (
-                <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-amber-500/15 text-amber-300 border border-amber-500/35">
-                  Backdate
-                </span>
-              )}
             </div>
             <div className="text-[10px] text-zinc-500 font-mono">
               {new Date(s.auditedAt).toLocaleTimeString('id-ID', {
@@ -676,13 +670,12 @@ export const AuditHistoryBatchPanel: React.FC<AuditHistoryBatchPanelProps> = ({
                               </td>
                             );
                           }
-                          const hasBackdateInCell = cell.allSessions.some((s) => isBackdatedSession(s));
                           return (
                             <td key={m} className="px-2 py-2 text-center">
                               <button
                                 type="button"
                                 onClick={() => openReportCardForMonthCell(row, m)}
-                                title={`Klik untuk membuka Kartu Hasil Penilaian ${row.worker.name} (${formatPeriodMonthLabel(m, true)} · ${cell.sessionCount} sesi${hasBackdateInCell ? ' · memuat entri Backdate' : ''})`}
+                                title={`Klik untuk membuka Kartu Hasil Penilaian ${row.worker.name} (${formatPeriodMonthLabel(m, true)} · ${cell.sessionCount} sesi)`}
                                 className={`inline-flex flex-col items-center justify-center min-w-[58px] px-2 py-1 rounded-lg border font-mono transition cursor-pointer ${getCellColorClass(
                                   cell.latestSession.bibTotalScore
                                 )}`}
@@ -690,9 +683,9 @@ export const AuditHistoryBatchPanel: React.FC<AuditHistoryBatchPanelProps> = ({
                                 <span className="font-black text-xs leading-tight">
                                   {cell.latestSession.bibTotalScore.toFixed(1)}
                                 </span>
-                                {(cell.sessionCount > 1 || hasBackdateInCell) && (
+                                {cell.sessionCount > 1 && (
                                   <span className="text-[9px] opacity-85 leading-none mt-0.5">
-                                    {cell.sessionCount > 1 ? `${cell.sessionCount} sesi` : 'Backdate'}
+                                    {cell.sessionCount} sesi
                                   </span>
                                 )}
                               </button>

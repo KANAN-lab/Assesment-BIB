@@ -1,6 +1,7 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { supabase } from './supabaseClient';
 import type { QuizQuestion } from '../types/assessment';
+import type { SopQuizQuestion } from '../types/sop';
 import matrixData from '../data/matrixData.json';
 import { getTodayWibDateString } from './dateUtils';
 
@@ -864,5 +865,82 @@ Berikan jawaban HANYA dalam format JSON valid tanpa format markdown lain:
     console.warn('Gappy AI Copilot fallback digunakan:', err);
     return createDomainFallback();
   }
+}
+
+/**
+ * Generate draf soal Pre-Test / Post-Test pilihan ganda 100% dari teks dokumen PDF SOP via Gemini AI.
+ */
+export async function generateSopQuestionsFromPdfText(
+  pdfText: string,
+  moduleTitle: string,
+  count = 4
+): Promise<SopQuizQuestion[]> {
+  const cleanText = (pdfText || '').trim();
+  if (cleanText.length < 40) {
+    throw new Error('Teks di dalam PDF terlalu sedikit atau berbentuk hasil scan gambar sehingga tidak dapat diekstrak otomatis.');
+  }
+
+  const apiKey = await resolveGeminiApiKey();
+  if (!apiKey) {
+    throw new Error('Gemini API Key belum dikonfigurasi di menu Aturan & Config System.');
+  }
+
+  const genAI = new GoogleGenerativeAI(apiKey);
+  const candidateModels = await resolveCandidateModels();
+  const prompt = `Anda adalah Trainer K3 & Operasional Logistik profesional.
+Buatkan tepat ${count} soal pilihan ganda (4 opsi A-D) dalam Bahasa Indonesia berdasarkan ISI DOKUMEN SOP berikut.
+Judul Modul: ${moduleTitle || 'SOP Operasional'}
+
+Aturan ketat:
+- Setiap soal WAJIB bersumber langsung dari teks dokumen SOP di bawah (jangan mengarang aturan di luar teks).
+- Soal harus konkret, menguji kepatuhan prosedur/batas aman/tindakan lapangan.
+- Setiap soal punya tepat 4 opsi jawaban ("options") yang masuk akal, 1 indeks jawaban benar ("correctAnswerIndex": 0..3), dan 1 kalimat pembahasan singkat ("explanation").
+- Keluarkan HANYA JSON Array valid tanpa teks tambahan:
+[
+  {
+    "question": "...",
+    "options": ["...", "...", "...", "..."],
+    "correctAnswerIndex": 0,
+    "explanation": "..."
+  }
+]
+
+=== TEKS DOKUMEN SOP ===
+${cleanText.slice(0, 10000)}`;
+
+  let lastError: any = null;
+  for (const modelName of candidateModels) {
+    try {
+      const model = genAI.getGenerativeModel({ model: modelName });
+      const timeoutPromise = new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('Timeout Gemini AI (18s)')), 18000)
+      );
+      const result: any = await Promise.race([model.generateContent(prompt), timeoutPromise]);
+      const rawText = result?.response?.text?.() || '';
+      const parsed = extractJsonFromAiResponse<any[]>(rawText);
+      if (!Array.isArray(parsed) || parsed.length === 0) {
+        throw new Error('Format respon AI tidak berupa daftar soal.');
+      }
+
+      const validQuestions: SopQuizQuestion[] = parsed
+        .filter((q) => q && typeof q.question === 'string' && Array.isArray(q.options) && q.options.length >= 4)
+        .slice(0, count)
+        .map((q, idx) => ({
+          id: `ai-sop-q-${Date.now()}-${idx + 1}`,
+          question: String(q.question).trim(),
+          options: q.options.slice(0, 4).map((o: any) => String(o).trim()),
+          correctAnswerIndex: Math.min(3, Math.max(0, Number(q.correctAnswerIndex) || 0)),
+          explanation: String(q.explanation || 'Sesuai standar dokumen SOP resmi.').trim(),
+        }));
+
+      if (validQuestions.length > 0) {
+        return validQuestions;
+      }
+    } catch (err) {
+      lastError = err;
+    }
+  }
+
+  throw new Error(lastError?.message || 'Gagal menghasilkan soal dari PDF melalui Gemini AI.');
 }
 

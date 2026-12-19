@@ -254,8 +254,16 @@ BEGIN
       SELECT jsonb_agg(to_jsonb(b)) FROM worker_badges b
       WHERE p_worker_ids IS NULL OR b.worker_id = ANY(p_worker_ids)), '[]'::jsonb),
     'sop_scores', COALESCE((
-      SELECT jsonb_agg(jsonb_build_object('id', p.id, 'worker_id', p.worker_id,
-                                          'quiz_score', p.quiz_score, 'points_awarded', p.points_awarded))
+      SELECT jsonb_agg(jsonb_build_object(
+        'id', p.id,
+        'worker_id', p.worker_id,
+        'quiz_score', p.quiz_score,
+        'pre_test_score', p.pre_test_score,
+        'post_test_score', p.post_test_score,
+        'post_test_attempts', p.post_test_attempts,
+        'learning_gain', p.learning_gain,
+        'points_awarded', p.points_awarded
+      ))
       FROM worker_sop_progress p
       WHERE p_worker_ids IS NULL OR p.worker_id = ANY(p_worker_ids)), '[]'::jsonb)
   );
@@ -486,7 +494,13 @@ BEGIN
   END IF;
 
   IF 'sop_scores' = ANY(p_parts) THEN
-    UPDATE worker_sop_progress SET quiz_score = 0, points_awarded = false
+    UPDATE worker_sop_progress
+    SET quiz_score = 0,
+        pre_test_score = NULL,
+        post_test_score = NULL,
+        post_test_attempts = 0,
+        learning_gain = NULL,
+        points_awarded = false
     WHERE p_worker_ids IS NULL OR worker_id = ANY(p_worker_ids);
   END IF;
 
@@ -629,6 +643,10 @@ BEGIN
   IF 'sop_scores' = ANY(p_parts) THEN
     UPDATE worker_sop_progress p SET
       quiz_score = (x->>'quiz_score')::int,
+      pre_test_score = NULLIF(x->>'pre_test_score', '')::int,
+      post_test_score = NULLIF(x->>'post_test_score', '')::int,
+      post_test_attempts = COALESCE(NULLIF(x->>'post_test_attempts', '')::int, 0),
+      learning_gain = NULLIF(x->>'learning_gain', '')::int,
       points_awarded = (x->>'points_awarded')::boolean
     FROM jsonb_array_elements(v_payload->'sop_scores') x
     WHERE p.id = x->>'id';

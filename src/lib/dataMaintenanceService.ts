@@ -54,7 +54,7 @@ export const MAINT_PARTS: { key: MaintPart; group: MaintPartGroup; label: string
   // Aktivitas Harian, Badge & SOP
   { key: 'daily_flags', group: 'activity', label: 'Flag Kuis & Checklist Harian', hint: 'Pekerja dapat mengisi ulang Kuis Safety dan Pre-Shift Checklist hari ini' },
   { key: 'badges', group: 'activity', label: 'Badge yang Diraih', hint: 'Menghapus lencana milik pekerja (master katalog badge tetap aman)' },
-  { key: 'sop_scores', group: 'activity', label: 'Skor Kuis SOP', hint: 'Nilai kuis SOP jadi 0 dan penanda poin SOP direset (status selesai tetap)' },
+  { key: 'sop_scores', group: 'activity', label: 'Skor Kuis & Pre/Post SOP', hint: 'Nilai kuis, Pre-Test, Post-Test, Learning Gain & penanda poin SOP direset (status selesai tetap)' },
 ];
 
 export interface BackupMeta {

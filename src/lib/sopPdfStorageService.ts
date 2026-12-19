@@ -146,3 +146,45 @@ export function formatPdfBytes(bytes?: number): string {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
+
+/**
+ * Ekstrak teks mentah dari file PDF di bucket privat (maks maxPages halaman pertama)
+ * untuk kebutuhan Auto-Generate Soal Pre-Test / Post-Test via Gemini AI.
+ */
+export async function extractSopPdfText(storagePath: string, maxPages = 6): Promise<string> {
+  const [buffer, pdfjsLib, workerMod] = await Promise.all([
+    fetchSopPdfBuffer(storagePath),
+    import('pdfjs-dist'),
+    import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
+  ]);
+
+  if (pdfjsLib.GlobalWorkerOptions) {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = workerMod.default;
+  }
+
+  const doc = await pdfjsLib.getDocument({ data: new Uint8Array(buffer) }).promise;
+  try {
+    const pagesToRead = Math.min(doc.numPages, Math.max(1, maxPages));
+    const chunks: string[] = [];
+    for (let i = 1; i <= pagesToRead; i++) {
+      const page = await doc.getPage(i);
+      const textContent = await page.getTextContent();
+      const pageStr = (textContent.items || [])
+        .map((it: any) => (typeof it?.str === 'string' ? it.str : ''))
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (pageStr) {
+        chunks.push(`[Halaman ${i}] ${pageStr}`);
+      }
+      if (chunks.join('\n').length >= 12000) break;
+    }
+    return chunks.join('\n\n').slice(0, 12000);
+  } finally {
+    try {
+      doc.destroy?.();
+    } catch {
+      // ignore
+    }
+  }
+}

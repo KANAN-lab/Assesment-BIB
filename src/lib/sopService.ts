@@ -510,8 +510,11 @@ export function calculateSopCompliance(
   const mandatoryModules = allModules.filter((m) => m.isMandatory);
   const mandatoryCompleted = mandatoryModules.filter((m) => progressMap[m.id]?.isCompleted).length;
 
+  const defaultSopPts = SystemConfigService.getConfig().sopCompletionDefaultPoints || 50;
   const mandatoryRatio = mandatoryModules.length > 0 ? mandatoryCompleted / mandatoryModules.length : 1.0;
-  const totalPoints = completed * 50;
+  const totalPoints = allModules
+    .filter((m) => progressMap[m.id]?.isCompleted)
+    .reduce((sum, m) => sum + (m.pointsReward || defaultSopPts), 0);
   const nextRecommended = allModules.find((m) => !progressMap[m.id]?.isCompleted);
 
   return {

@@ -256,7 +256,7 @@ export const SopLibraryModal: React.FC<SopLibraryModalProps> = ({
               <Award className="w-4 h-4 text-amber-400" />
               <span>+{compliance.totalPointsEarnedFromSop} PTS</span>
             </div>
-            <div className="text-[10px] text-amber-400/80">+2.5 Benchmark Score/SOP</div>
+            <div className="text-[10px] text-amber-400/80">Poin Prestasi · 30% Pilar Behavior</div>
           </div>
         </div>
 

@@ -139,6 +139,7 @@ export function WorkerHistoryCenterModal({
   const [kudos, setKudos] = useState<KudoEntity[]>([]);
   const [rewards, setRewards] = useState<RewardHistory[]>([]);
   const [completedSops, setCompletedSops] = useState<{ sop: SopModule; progress: WorkerSopProgress }[]>([]);
+  const [totalSopModules, setTotalSopModules] = useState<number>(0);
   const [tabPage, setTabPage] = useState<number>(1);
   const [tabPageSize, setTabPageSize] = useState<number>(10);
 
@@ -250,6 +251,7 @@ export function WorkerHistoryCenterModal({
         const completed = allMods
           .filter((m) => progMap[m.id]?.isCompleted)
           .map((m) => ({ sop: m, progress: progMap[m.id] }));
+        setTotalSopModules(allMods.length);
         setCompletedSops(completed);
         completed.forEach(({ sop: m, progress: p }) => {
           entries.push({
@@ -452,6 +454,7 @@ export function WorkerHistoryCenterModal({
         const completed = allMods
           .filter((m) => progMap[m.id]?.isCompleted)
           .map((m) => ({ sop: m, progress: progMap[m.id] }));
+        setTotalSopModules(allMods.length);
         setCompletedSops(completed);
       } else if (activeTab === 'incidents') {
         const data = await fetchIncidentReports(workerId);
@@ -1109,12 +1112,16 @@ export function WorkerHistoryCenterModal({
                     </div>
 
                     <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-3">
-                      <span className="text-[10px] text-zinc-500 font-bold uppercase tracking-wider block">Benchmark Boost</span>
+                      <span className="text-[10px] text-zinc-500 font-bold uppercase tracking-wider block">Kontribusi Behavior</span>
                       <div className="text-lg font-black text-purple-300 mt-0.5 flex items-center gap-1">
                         <Sparkles className="w-4 h-4 text-purple-400" />
-                        <span>+{(completedSops.length * 2.5).toFixed(1)} BIB</span>
+                        <span>
+                          {totalSopModules > 0
+                            ? `${Math.round((completedSops.length / totalSopModules) * 100)}%`
+                            : '0%'}
+                        </span>
                       </div>
-                      <span className="text-[10px] text-purple-400/80">Pilar Kompetensi</span>
+                      <span className="text-[10px] text-purple-400/80">Porsi 30% Pilar Behavior</span>
                     </div>
 
                     <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-3">

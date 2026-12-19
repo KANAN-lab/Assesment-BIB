@@ -770,7 +770,7 @@ Seluruh 6 divisi gudang dan ekspedisi sudah tercakup sejak hari pertama.">
                 <ul class="clean sky">
                   <li>Kuis Safety Harian berbasis Gappy AI (Gemini + Bank Soal Supabase)</li>
                   <li>Pre-Shift Inspection Checklist &amp; Streak Kehadiran K3</li>
-                  <li>Pustaka SOP Micro-Deck (6 modul interaktif, TTS suara, offline cache)</li>
+                  <li>Pustaka SOP Micro-Deck (PDF View-Only ber-watermark, Pre/Post-Test, TTS, offline cache)</li>
                   <li>Shift Handover Kanban (wajib baca), Kotak Saran Kaizen &amp; Kudo Wall</li>
                 </ul>
               </div>
@@ -1034,7 +1034,7 @@ Dan jika pekerja yang sama sedang memiliki SP 1 (-15 di Integrity), maka Integri
               <div class="flow-step amber">
                 <div class="step-num">TAHAP 02</div>
                 <div class="card-title">Auto Re-Training (&lt; 75%)</div>
-                <p class="card-text">Kategori di bawah target 75% otomatis memicu tugas modul SOP K3 wajib (tenggat 7 hari), tampil real-time di PDA/HP pekerja &amp; dipantau di Monitoring Re-Training.</p>
+                <p class="card-text">Kategori &lt; 75% memicu tugas SOP wajib (tenggat 7 hari) dengan pemilih personel terarah (anti-spam) &amp; rekap efektivitas <strong>Pre → Post-Test</strong> di konsol HR/Trainer.</p>
               </div>
               <div class="flow-step sky">
                 <div class="step-num">TAHAP 03</div>
@@ -1072,7 +1072,7 @@ Dan jika pekerja yang sama sedang memiliki SP 1 (-15 di Integrity), maka Integri
         <!-- SLIDE 7: AKTIVITAS HARIAN & AKADEMI SOP -->
         <section class="slide" data-title="Operasional Harian & Akademi SOP Interaktif" data-notes="Di sisi lapangan, pekerja tidak hanya dinilai sekali sebulan, tetapi terlibat setiap hari lewat 4 aktivitas ringan:
 - Kuis Safety Harian yang digerakkan Gappy AI (Gemini) dengan fallback Bank Soal Supabase (hemat token AI 0 biaya bila soal sudah ada) dan Pre-Shift Checklist sebelum mulai shift (reset otomatis jam 00:00 WIB).
-- Pustaka SOP Micro-Deck: 6 modul inti gudang dengan 5 format presentasi termasuk simulator interaktif WMS & pemburu bahaya, suara narasi Bahasa Indonesia (TTS), anti-speedrun timer, mode offline, dan ekspor Poster A4 siap tempel di gudang.
+- Pustaka SOP Micro-Deck & PDF View-Only: mendukung dokumen PDF resmi di bucket privat tanpa tombol download/print (dirender langsung ke kanvas dengan watermark Nama & NIK + wajib baca sampai halaman terakhir), Pre-Test & Post-Test (passing grade dinamis + Learning Gain ISO 9001 Kl. 7.2 + generator soal Gemini AI dari isi PDF), simulator interaktif WMS, Hazard Hunt, TTS suara Indonesia, dan ekspor Poster A4.
 - Shift Handover Kanban dengan modal wajib baca (blocking acknowledgement) saat ganti shift agar tidak ada info operasional yang terlewat.
 - Kotak Saran Kaizen & Kudo Wall untuk budaya perbaikan berkelanjutan dan apresiasi rekan kerja.">
           <div class="slide-header">
@@ -1097,12 +1097,12 @@ Dan jika pekerja yang sama sedang memiliki SP 1 (-15 di Integrity), maka Integri
               </div>
 
               <div class="card sky">
-                <div class="card-label" style="color: var(--sky);">Akademi SOP Interaktif (6 Modul Inti)</div>
-                <div class="card-title">SOP Micro-Deck &amp; Simulator K3</div>
+                <div class="card-label" style="color: var(--sky);">Akademi SOP &amp; Dokumen Terproteksi</div>
+                <div class="card-title">SOP PDF View-Only &amp; Pre/Post-Test</div>
                 <ul class="clean sky" style="margin-top: 8px;">
-                  <li>6 modul dasar: Forklift MHE, Stacking Palet, APAR PASS, Timbangan Inbound, 5S Loading Dock, Segel Kontainer.</li>
-                  <li>Mendukung <strong>Simulator Klik WMS</strong>, <strong>Hazard Hunt</strong>, TTS suara Indonesia, &amp; anti-speedrun.</li>
-                  <li><strong>Offline Cache</strong> + auto-sync saat online, serta cetak <strong>Poster SOP A4 PDF</strong>.</li>
+                  <li><strong>PDF View-Only Canvas:</strong> Bucket privat tanpa tombol download/print, watermark <em>Nama (ID) · Tanggal</em>, &amp; wajib baca s/d halaman terakhir.</li>
+                  <li><strong>Pre-Test &amp; Post-Test:</strong> Ukur <em>Learning Gain</em> (ISO 9001 Kl. 7.2) + <em>Generate Soal AI dari PDF</em> untuk Admin/Trainer.</li>
+                  <li>Mendukung <strong>Simulator WMS</strong>, <strong>Hazard Hunt</strong>, TTS suara Indonesia, &amp; cetak <strong>Poster SOP A4 PDF</strong>.</li>
                 </ul>
               </div>
 
@@ -1348,7 +1348,7 @@ Ada 3 lapis pengaman server-side yang sudah aktif:
                 <ul class="clean amber" style="margin-top: 8px;">
                   <li>Registrasi Pengawas &amp; Spesialis baru otomatis berstatus <code>pending_approval</code> hingga disetujui Admin.</li>
                   <li>Proteksi sesi: <strong>rate-limit login 5×/15 menit</strong> &amp; <strong>auto-logout inaktif 8 jam</strong> mencegah penyalahgunaan PDA/Kiosk bersama.</li>
-                  <li><strong>Jejak Audit Permanen:</strong> setiap penilaian, pemeliharaan data, &amp; perubahan master terekam di <code>Activity Log</code>.</li>
+                  <li><strong>Isolasi Notifikasi &amp; Jejak Audit:</strong> notifikasi personal terisolasi ketat per akun (anti-spam &amp; deduplikasi), plus seluruh aksi tercatat di <code>Activity Log</code>.</li>
                 </ul>
               </div>
             </div>

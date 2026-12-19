@@ -60,7 +60,9 @@ import {
   deleteSopModulePdfs,
   extractModulePdfPaths,
   formatPdfBytes,
+  extractSopPdfText,
 } from '../lib/sopPdfStorageService';
+import { generateSopQuestionsFromPdfText } from '../lib/geminiService';
 import { safeLocalStorageSetItem, safeLocalStorageGetItem, sanitizeDataForStorage } from '../lib/storageSanitizer';
 import { SwalService } from '../domain/SwalService';
 
@@ -87,6 +89,7 @@ export const SopManagementPanel: React.FC<SopManagementPanelProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [isUploadingPdf, setIsUploadingPdf] = useState(false);
+  const [isGeneratingAiQuiz, setIsGeneratingAiQuiz] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const originalPdfPathsRef = useRef<string[]>([]);
 
@@ -2943,6 +2946,49 @@ export const SopManagementPanel: React.FC<SopManagementPanelProps> = ({
                           updateAssessment({ questions: questions.filter((_, idx) => idx !== qIdx) });
                         };
 
+                        const preTestSourceSlide = editingSlides.find(
+                          (s) => s.slideType === 'pre_test' && (s.assessment?.questions?.length || 0) > 0
+                        );
+                        const pdfSourceSlide = editingSlides.find(
+                          (s) => s.slideType === 'document_reader' && s.documentConfig?.storagePath
+                        );
+
+                        const handleCopyFromPreTest = () => {
+                          const srcQuestions = preTestSourceSlide?.assessment?.questions || [];
+                          if (srcQuestions.length === 0) return;
+                          const cloned: SopQuizQuestion[] = srcQuestions.map((q, idx) => ({
+                            ...q,
+                            id: `post-copy-${Date.now()}-${idx + 1}`,
+                            options: [...(q.options || ['Pilihan A', 'Pilihan B', 'Pilihan C', 'Pilihan D'])],
+                          }));
+                          updateAssessment({ questions: cloned });
+                          onToast?.(`✓ ${cloned.length} soal Pre-Test berhasil disalin ke Post-Test!`);
+                        };
+
+                        const handleGenerateAiFromPdf = async () => {
+                          const pdfPath = pdfSourceSlide?.documentConfig?.storagePath;
+                          if (!pdfPath || isGeneratingAiQuiz) return;
+                          setIsGeneratingAiQuiz(true);
+                          setFormError(null);
+                          try {
+                            onToast?.('Mengekstrak teks PDF & menyusun soal via Gemini AI...');
+                            const pdfText = await extractSopPdfText(pdfPath, 6);
+                            const generated = await generateSopQuestionsFromPdfText(
+                              pdfText,
+                              formTitle || currentActiveSlide.title,
+                              4
+                            );
+                            updateAssessment({ questions: generated });
+                            onToast?.(`✓ ${generated.length} soal otomatis berhasil dibuat dari isi PDF! Silakan tinjau.`);
+                          } catch (err: any) {
+                            const msg = err?.message || 'Gagal membuat soal otomatis dari PDF.';
+                            setFormError(msg);
+                            onToast?.(`⚠️ ${msg}`);
+                          } finally {
+                            setIsGeneratingAiQuiz(false);
+                          }
+                        };
+
                         return (
                           <div
                             className={`space-y-3 p-3.5 rounded-xl border ${
@@ -2962,15 +3008,43 @@ export const SopManagementPanel: React.FC<SopManagementPanelProps> = ({
                                   ? `Post-Test · Evaluasi Kelulusan (${questions.length} Soal)`
                                   : `Pre-Test · Pemahaman Awal (${questions.length} Soal)`}
                               </label>
-                              <button
-                                type="button"
-                                onClick={addQuestion}
-                                className={`px-2.5 py-1 rounded-lg text-[10px] font-bold text-white inline-flex items-center gap-1 ${
-                                  isPost ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-sky-600 hover:bg-sky-500'
-                                }`}
-                              >
-                                <Plus className="w-3 h-3" /> Tambah Soal
-                              </button>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {isPost && preTestSourceSlide && (
+                                  <button
+                                    type="button"
+                                    onClick={handleCopyFromPreTest}
+                                    className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-zinc-800 hover:bg-zinc-700 text-sky-300 border border-sky-700/50 inline-flex items-center gap-1 transition"
+                                    title="Salin seluruh soal dari slide Pre-Test ke Post-Test"
+                                  >
+                                    <Copy className="w-3 h-3" /> Salin dari Pre-Test
+                                  </button>
+                                )}
+                                {pdfSourceSlide && (
+                                  <button
+                                    type="button"
+                                    disabled={isGeneratingAiQuiz}
+                                    onClick={handleGenerateAiFromPdf}
+                                    className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-purple-600/80 hover:bg-purple-500 disabled:opacity-50 text-white inline-flex items-center gap-1 transition"
+                                    title="Ekstrak isi dokumen PDF dan buat 4 soal pilihan ganda otomatis via Gemini AI"
+                                  >
+                                    {isGeneratingAiQuiz ? (
+                                      <Loader2 className="w-3 h-3 animate-spin" />
+                                    ) : (
+                                      <Sparkles className="w-3 h-3" />
+                                    )}
+                                    <span>{isGeneratingAiQuiz ? 'Menyusun Soal AI...' : 'Generate AI dari PDF'}</span>
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={addQuestion}
+                                  className={`px-2.5 py-1 rounded-lg text-[10px] font-bold text-white inline-flex items-center gap-1 ${
+                                    isPost ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-sky-600 hover:bg-sky-500'
+                                  }`}
+                                >
+                                  <Plus className="w-3 h-3" /> Tambah Soal
+                                </button>
+                              </div>
                             </div>
 
                             {isPost && (
