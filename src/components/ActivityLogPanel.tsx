@@ -41,6 +41,13 @@ const ACTION_CONFIG: Record<ActivityAction, { icon: React.ReactNode; label: stri
   worker_offboarded:                 { icon: <UserMinus className="w-3.5 h-3.5" />,   label: 'Pegawai Offboard',   color: 'text-rose-400 bg-rose-500/10' },
   worker_reactivated:                { icon: <RotateCcw className="w-3.5 h-3.5" />,   label: 'Pegawai Diaktifkan', color: 'text-emerald-400 bg-emerald-500/10' },
   competency_audit_backdate:         { icon: <CalendarClock className="w-3.5 h-3.5" />, label: 'Audit Backdate',   color: 'text-amber-400 bg-amber-500/10' },
+  training_assigned:                 { icon: <BookOpen className="w-3.5 h-3.5" />,      label: 'Tugas Training',   color: 'text-sky-400 bg-sky-500/10' },
+  training_completed:                { icon: <CheckCircle2 className="w-3.5 h-3.5" />,  label: 'Training Selesai', color: 'text-emerald-400 bg-emerald-500/10' },
+  training_cancelled:                { icon: <XCircle className="w-3.5 h-3.5" />,       label: 'Training Batal',   color: 'text-rose-400 bg-rose-500/10' },
+  training_deadline_extended:        { icon: <CalendarClock className="w-3.5 h-3.5" />, label: 'Perpanjang Tugas', color: 'text-amber-400 bg-amber-500/10' },
+  training_coaching_unlocked:        { icon: <RotateCcw className="w-3.5 h-3.5" />,     label: 'Coaching Dibuka',  color: 'text-cyan-400 bg-cyan-500/10' },
+  training_score_adjusted:           { icon: <ShieldCheck className="w-3.5 h-3.5" />,   label: 'Koreksi Nilai',    color: 'text-purple-400 bg-purple-500/10' },
+  training_offline_recorded:         { icon: <Award className="w-3.5 h-3.5" />,         label: 'Training Offline', color: 'text-emerald-400 bg-emerald-500/10' },
 };
 
 function formatTimeAgo(iso: string): string {

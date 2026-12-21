@@ -65,6 +65,8 @@ import {
 import { generateSopQuestionsFromPdfText } from '../lib/geminiService';
 import { safeLocalStorageSetItem, safeLocalStorageGetItem, sanitizeDataForStorage } from '../lib/storageSanitizer';
 import { SwalService } from '../domain/SwalService';
+import { getMatrixAuditCategories } from '../lib/sopMappingService';
+import { SopMappingConfigModal } from './SopMappingConfigModal';
 
 interface SopManagementPanelProps {
   currentAdminId?: string;
@@ -104,6 +106,11 @@ export const SopManagementPanel: React.FC<SopManagementPanelProps> = ({
   const [formEstMinutes, setFormEstMinutes] = useState(3);
   const [formPoints, setFormPoints] = useState(50);
   const [formIsMandatory, setFormIsMandatory] = useState(false);
+  const [formAuditCategories, setFormAuditCategories] = useState<string[]>([]);
+  const [formMaxAttempts, setFormMaxAttempts] = useState<number>(3);
+  const [showMappingModal, setShowMappingModal] = useState(false);
+
+  const AUDIT_CATEGORY_OPTIONS = getMatrixAuditCategories();
 
   // Dynamic Multi-Slide Array & Active Slide Selector
   const [editingSlides, setEditingSlides] = useState<SopSlide[]>([]);
@@ -911,6 +918,8 @@ export const SopManagementPanel: React.FC<SopManagementPanelProps> = ({
     setFormEstMinutes(3);
     setFormPoints(50);
     setFormIsMandatory(false);
+    setFormAuditCategories([]);
+    setFormMaxAttempts(3);
     setEditingSlides([]);
     setFormError(null);
     setCreationStep(1);
@@ -931,6 +940,8 @@ export const SopManagementPanel: React.FC<SopManagementPanelProps> = ({
     setFormEstMinutes(item.estimatedMinutes || 3);
     setFormPoints(item.pointsReward || 50);
     setFormIsMandatory(!!item.isMandatory);
+    setFormAuditCategories(Array.isArray(item.auditCategories) ? item.auditCategories : []);
+    setFormMaxAttempts(item.maxPostTestAttempts ?? 3);
 
     const rawSlides = Array.isArray(item.slides) ? item.slides : [];
     originalPdfPathsRef.current = extractModulePdfPaths(rawSlides);
@@ -1064,13 +1075,22 @@ export const SopManagementPanel: React.FC<SopManagementPanelProps> = ({
           badge_icon: formFormat === 'interactive_simulator' ? 'Smartphone' : formFormat === 'spot_the_mistake' ? 'ShieldAlert' : formFormat === 'document_reader' ? 'FileText' : 'BookOpen',
           slides_data: sanitizedSlides,
           is_mandatory: formIsMandatory,
+          audit_categories: formAuditCategories,
+          max_post_test_attempts: Math.max(1, Math.min(5, Number(formMaxAttempts) || 3)),
           updated_at: new Date().toISOString(),
         };
 
-        const { error } = await supabase
+        let { error } = await supabase
           .from('sop_modules')
           .update(updatePayload)
           .eq('id', editingModuleId);
+
+        // Fallback zero-downtime bila migration_training_v2.sql belum dijalankan
+        if (error && /audit_categories|max_post_test_attempts|column/i.test(error.message || '')) {
+          const { audit_categories: _a, max_post_test_attempts: _m, ...legacyPayload } = updatePayload;
+          const retry = await supabase.from('sop_modules').update(legacyPayload).eq('id', editingModuleId);
+          error = retry.error;
+        }
 
         if (error) {
           console.warn('Supabase update fallback to local custom cache:', error);
@@ -1096,6 +1116,8 @@ export const SopManagementPanel: React.FC<SopManagementPanelProps> = ({
           pointsReward: formPoints,
           slides: sanitizedSlides,
           isMandatory: formIsMandatory,
+          auditCategories: formAuditCategories,
+          maxPostTestAttempts: Math.max(1, Math.min(5, Number(formMaxAttempts) || 3)),
           isActive: true,
           updatedAt: new Date().toISOString(),
         };
@@ -1130,6 +1152,8 @@ export const SopManagementPanel: React.FC<SopManagementPanelProps> = ({
           badge_icon: formFormat === 'interactive_simulator' ? 'Smartphone' : formFormat === 'spot_the_mistake' ? 'ShieldAlert' : formFormat === 'document_reader' ? 'FileText' : 'BookOpen',
           slides_data: sanitizedSlides,
           is_mandatory: formIsMandatory,
+          audit_categories: formAuditCategories,
+          max_post_test_attempts: Math.max(1, Math.min(5, Number(formMaxAttempts) || 3)),
           deadline_days: 14,
           version: 'v1.0',
           is_active: true,
@@ -1138,7 +1162,12 @@ export const SopManagementPanel: React.FC<SopManagementPanelProps> = ({
           updated_at: new Date().toISOString(),
         };
 
-        const { error } = await supabase.from('sop_modules').insert([newModuleRecord]);
+        let { error } = await supabase.from('sop_modules').insert([newModuleRecord]);
+        if (error && /audit_categories|max_post_test_attempts|column/i.test(error.message || '')) {
+          const { audit_categories: _a, max_post_test_attempts: _m, ...legacyInsert } = newModuleRecord;
+          const retry = await supabase.from('sop_modules').insert([legacyInsert]);
+          error = retry.error;
+        }
         if (error) {
           console.warn('Supabase insert fallback to local custom cache:', error);
         }
@@ -1153,6 +1182,8 @@ export const SopManagementPanel: React.FC<SopManagementPanelProps> = ({
           pointsReward: formPoints,
           slides: sanitizedSlides,
           isMandatory: formIsMandatory,
+          auditCategories: formAuditCategories,
+          maxPostTestAttempts: Math.max(1, Math.min(5, Number(formMaxAttempts) || 3)),
           isActive: true,
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
@@ -1258,7 +1289,17 @@ export const SopManagementPanel: React.FC<SopManagementPanelProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-2 w-full sm:w-auto">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <button
+            type="button"
+            onClick={() => setShowMappingModal(true)}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 border border-cyan-500/35 rounded-xl text-xs font-bold transition"
+            title="Atur mapping 15 kategori matriks kompetensi ke modul SOP/PDF tujuan (termasuk pengecualian per Role/Divisi)"
+          >
+            <Sliders className="w-3.5 h-3.5 text-cyan-300" />
+            <span>Mapping Kategori SOP</span>
+          </button>
+
           <button
             onClick={handleExportCSV}
             className="flex items-center gap-1.5 px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 border border-zinc-700 rounded-xl text-xs font-bold transition"
@@ -1664,6 +1705,53 @@ export const SopManagementPanel: React.FC<SopManagementPanelProps> = ({
                         <span className="bg-zinc-800 px-2 py-0.5 rounded text-[10px] text-purple-300 font-mono">
                           {formTargetDivs.join(', ')}
                         </span>
+                      </div>
+                    </div>
+
+                    {/* Mapping Kategori Audit Dinamis & Batas Percobaan Post-Test (TRN-03 / TRN-04) */}
+                    <div className="pt-2 border-t border-zinc-800 grid grid-cols-1 md:grid-cols-3 gap-2.5 items-start">
+                      <div className="md:col-span-2 space-y-1.5">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-cyan-300">
+                          Tautan Kategori Audit Matriks (Auto Re-Training &lt; 75%)
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {AUDIT_CATEGORY_OPTIONS.map((cat) => {
+                            const selected = formAuditCategories.includes(cat);
+                            return (
+                              <button
+                                key={cat}
+                                type="button"
+                                onClick={() =>
+                                  setFormAuditCategories((prev) =>
+                                    prev.includes(cat) ? prev.filter((c) => c !== cat) : [...prev, cat]
+                                  )
+                                }
+                                className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition ${
+                                  selected
+                                    ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/50'
+                                    : 'bg-zinc-900 text-zinc-400 border-zinc-700 hover:text-zinc-200'
+                                }`}
+                              >
+                                {selected ? '✓ ' : '+ '}
+                                {cat}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 block">
+                          Maks Percobaan Post-Test
+                        </label>
+                        <select
+                          value={formMaxAttempts}
+                          onChange={(e) => setFormMaxAttempts(Number(e.target.value) || 3)}
+                          className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-1.5 text-xs text-white"
+                        >
+                          <option value={2}>2× Percobaan → Coaching</option>
+                          <option value={3}>3× Percobaan → Coaching (Default)</option>
+                          <option value={5}>5× Percobaan → Coaching</option>
+                        </select>
                       </div>
                     </div>
                   </div>
@@ -3313,6 +3401,14 @@ export const SopManagementPanel: React.FC<SopManagementPanelProps> = ({
             onComplete={() => setPreviewingModule(null)}
           />
         </React.Suspense>
+      )}
+      {/* ─── 6. MODAL PENGATURAN MAPPING KATEGORI MATRIKS -> SOP ─── */}
+      {showMappingModal && (
+        <SopMappingConfigModal
+          currentUserName={_currentAdminId || 'Admin / Trainer'}
+          onClose={() => setShowMappingModal(false)}
+          onSaved={(msg) => onToast?.(msg)}
+        />
       )}
     </div>
   );

@@ -18,7 +18,11 @@ import {
   ChevronRight,
   HelpCircle,
   FileCheck,
-  Lock
+  Lock,
+  GraduationCap,
+  AlertTriangle,
+  Clock,
+  TrendingUp
 } from 'lucide-react';
 import { WorkerProfile, IncidentReport, RewardItem, SystemRole } from '../types/assessment';
 import { ExecutivePDFReportGenerator, ReportSigningConfig } from '../lib/pdfReportService';
@@ -31,6 +35,8 @@ import { WorkerEntity } from '../domain/WorkerEntity';
 import { DivisionEntity } from '../domain/DivisionEntity';
 import { SystemConfigService } from '../domain/SystemConfigService';
 import { PermissionService } from '../domain/PermissionService';
+import { TrainingAssignmentService, TrainingAssignmentRecord } from '../domain/TrainingAssignmentService';
+import { TrainingOfflineService, OfflineTrainingSession } from '../lib/trainingOfflineService';
 
 interface ExecutiveReportPanelProps {
   workers: WorkerProfile[];
@@ -150,6 +156,46 @@ export const ExecutiveReportPanel: React.FC<ExecutiveReportPanelProps> = ({
   // Auto-fetch fallback ringan saat prop incidents atau rewardCatalog tidak diberikan / kosong
   const [fetchedIncidents, setFetchedIncidents] = useState<IncidentReport[]>([]);
   const [fetchedRewardCatalog, setFetchedRewardCatalog] = useState<RewardItem[]>([]);
+  const [trainingAssignments, setTrainingAssignments] = useState<TrainingAssignmentRecord[]>(() =>
+    TrainingAssignmentService.getAssignments()
+  );
+  const [offlineSessions, setOfflineSessions] = useState<OfflineTrainingSession[]>(() =>
+    TrainingOfflineService.getLocalSessions()
+  );
+
+  // Non-blocking load data Kepatuhan Training & Sesi Offline/OJT (TRN-07)
+  useEffect(() => {
+    let cancelled = false;
+    const refreshTrainingData = () => {
+      TrainingAssignmentService.fetchFromSupabase()
+        .then((rows) => {
+          if (!cancelled && Array.isArray(rows)) setTrainingAssignments(rows);
+        })
+        .catch(() => {});
+      TrainingOfflineService.fetchSessions()
+        .then((rows) => {
+          if (!cancelled && Array.isArray(rows)) setOfflineSessions(rows);
+        })
+        .catch(() => {});
+    };
+
+    refreshTrainingData();
+
+    const handleAssignmentsEvent = () => {
+      if (!cancelled) setTrainingAssignments(TrainingAssignmentService.getAssignments());
+    };
+    const handleOfflineEvent = () => {
+      if (!cancelled) setOfflineSessions(TrainingOfflineService.getLocalSessions());
+    };
+    window.addEventListener('bib_training_assignments_updated', handleAssignmentsEvent);
+    window.addEventListener('bib_training_offline_updated', handleOfflineEvent);
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('bib_training_assignments_updated', handleAssignmentsEvent);
+      window.removeEventListener('bib_training_offline_updated', handleOfflineEvent);
+    };
+  }, []);
 
   useEffect(() => {
     if (incidentsProp && incidentsProp.length > 0) return;
@@ -298,6 +344,82 @@ export const ExecutiveReportPanel: React.FC<ExecutiveReportPanelProps> = ({
     });
     return Array.from(set).sort();
   }, [workers]);
+
+  // KPI Kepatuhan Training & Efektivitas (ISO 9001/45001 Kl. 7.2) — mengikuti filter divisi aktif
+  const trainingKpis = useMemo(() => {
+    const scopedAssignments =
+      selectedDivision === 'all'
+        ? trainingAssignments
+        : trainingAssignments.filter((a) => a.division === selectedDivision);
+    const nonCancelled = scopedAssignments.filter((a) => a.status !== 'cancelled');
+    const completedCount = nonCancelled.filter((a) => a.isCompleted || a.status === 'completed').length;
+    const compliancePct =
+      nonCancelled.length > 0 ? Math.round((completedCount / nonCancelled.length) * 100) : null;
+    const overdueCount = nonCancelled.filter((a) => TrainingAssignmentService.isOverdue(a)).length;
+
+    let sessionCount = 0;
+    let totalManMinutes = 0;
+    let totalOfflineParticipants = 0;
+    const gains: number[] = [];
+
+    for (const a of nonCancelled) {
+      const gain =
+        a.learningGain !== undefined && a.learningGain !== null
+          ? Number(a.learningGain)
+          : a.preTestScore !== undefined &&
+            a.preTestScore !== null &&
+            a.postTestScore !== undefined &&
+            a.postTestScore !== null
+          ? Number(a.postTestScore) - Number(a.preTestScore)
+          : null;
+      if (gain !== null && !Number.isNaN(gain)) gains.push(gain);
+    }
+
+    for (const s of offlineSessions) {
+      const attendees =
+        selectedDivision === 'all'
+          ? s.attendees || []
+          : (s.attendees || []).filter((att) => att.division === selectedDivision);
+      const matchesSession =
+        selectedDivision === 'all' || s.division === selectedDivision || attendees.length > 0;
+      if (!matchesSession) continue;
+
+      sessionCount++;
+      totalOfflineParticipants += attendees.length;
+      totalManMinutes += (Number(s.durationMinutes) || 0) * attendees.length;
+
+      for (const att of attendees) {
+        const gain =
+          att.learningGain !== undefined && att.learningGain !== null
+            ? Number(att.learningGain)
+            : att.preTestScore !== undefined &&
+              att.preTestScore !== null &&
+              att.postTestScore !== undefined &&
+              att.postTestScore !== null
+            ? Number(att.postTestScore) - Number(att.preTestScore)
+            : null;
+        if (gain !== null && !Number.isNaN(gain)) gains.push(gain);
+      }
+    }
+
+    const manHours = Number((totalManMinutes / 60).toFixed(1));
+    const avgLearningGain =
+      gains.length > 0
+        ? Number((gains.reduce((sum, g) => sum + g, 0) / gains.length).toFixed(1))
+        : null;
+
+    return {
+      totalNonCancelled: nonCancelled.length,
+      completedCount,
+      compliancePct,
+      overdueCount,
+      sessionCount,
+      totalOfflineParticipants,
+      manHours,
+      avgLearningGain,
+      gainSampleCount: gains.length,
+    };
+  }, [trainingAssignments, offlineSessions, selectedDivision]);
 
   // Config object for generator
   const signingConfig: ReportSigningConfig = {
@@ -475,6 +597,95 @@ export const ExecutiveReportPanel: React.FC<ExecutiveReportPanelProps> = ({
             <Printer className="w-4 h-4" />
             <span>Cetak PDF Resmi</span>
           </button>
+        </div>
+      </div>
+
+      {/* ─── STRIP KPI: KEPATUHAN TRAINING & EFEKTIVITAS (ISO 9001/45001 KL. 7.2) ─── */}
+      <div className="card p-4 border-zinc-800 bg-zinc-950/70 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <GraduationCap className="w-4 h-4 text-emerald-400 shrink-0" />
+            <h3 className="text-xs font-black text-white uppercase tracking-wider">
+              Kepatuhan Training &amp; Efektivitas (ISO 9001/45001 Kl. 7.2)
+            </h3>
+          </div>
+          <span className="text-[10px] font-mono text-zinc-400 bg-zinc-900 px-2 py-0.5 rounded border border-zinc-800">
+            Cakupan: {selectedDivision === 'all' ? 'Semua Divisi' : `Divisi ${selectedDivision}`}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+          <div className="bg-zinc-900/90 border border-zinc-800 rounded-xl p-3">
+            <div className="flex items-center justify-between gap-1 text-[10px] font-bold text-zinc-400 uppercase">
+              <span>Kepatuhan Penugasan</span>
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            </div>
+            <div className="text-lg font-black text-emerald-400 mt-1 font-mono">
+              {trainingKpis.compliancePct !== null ? `${trainingKpis.compliancePct}%` : '—'}
+            </div>
+            <div className="text-[10px] text-zinc-500 mt-0.5">
+              {trainingKpis.completedCount}/{trainingKpis.totalNonCancelled} tugas tuntas
+            </div>
+          </div>
+
+          <div className="bg-zinc-900/90 border border-zinc-800 rounded-xl p-3">
+            <div className="flex items-center justify-between gap-1 text-[10px] font-bold text-zinc-400 uppercase">
+              <span>Tugas Overdue Aktif</span>
+              <AlertTriangle
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  trainingKpis.overdueCount > 0 ? 'text-rose-400' : 'text-emerald-400'
+                }`}
+              />
+            </div>
+            <div
+              className={`text-lg font-black mt-1 font-mono ${
+                trainingKpis.overdueCount > 0 ? 'text-rose-400' : 'text-emerald-400'
+              }`}
+            >
+              {trainingKpis.overdueCount}
+            </div>
+            <div className="text-[10px] text-zinc-500 mt-0.5">
+              {trainingKpis.overdueCount > 0 ? 'Melewati batas tenggat' : 'Nihil keterlambatan'}
+            </div>
+          </div>
+
+          <div className="bg-zinc-900/90 border border-zinc-800 rounded-xl p-3">
+            <div className="flex items-center justify-between gap-1 text-[10px] font-bold text-zinc-400 uppercase">
+              <span>Offline / OJT &amp; Man-Hours</span>
+              <Clock className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+            </div>
+            <div className="text-lg font-black text-sky-400 mt-1 font-mono">
+              {trainingKpis.sessionCount} Sesi · {trainingKpis.manHours} Jam
+            </div>
+            <div className="text-[10px] text-zinc-500 mt-0.5">
+              {trainingKpis.totalOfflineParticipants} peserta tercatat
+            </div>
+          </div>
+
+          <div className="bg-zinc-900/90 border border-zinc-800 rounded-xl p-3">
+            <div className="flex items-center justify-between gap-1 text-[10px] font-bold text-zinc-400 uppercase">
+              <span>Rata-Rata Learning Gain</span>
+              <TrendingUp className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            </div>
+            <div
+              className={`text-lg font-black mt-1 font-mono ${
+                trainingKpis.avgLearningGain === null
+                  ? 'text-zinc-400'
+                  : trainingKpis.avgLearningGain >= 0
+                  ? 'text-amber-300'
+                  : 'text-rose-400'
+              }`}
+            >
+              {trainingKpis.avgLearningGain !== null
+                ? `${trainingKpis.avgLearningGain >= 0 ? '+' : ''}${trainingKpis.avgLearningGain}%`
+                : '—'}
+            </div>
+            <div className="text-[10px] text-zinc-500 mt-0.5">
+              {trainingKpis.gainSampleCount > 0
+                ? `Pre → Post (${trainingKpis.gainSampleCount} evaluasi)`
+                : 'Belum ada data Pre → Post'}
+            </div>
+          </div>
         </div>
       </div>
 

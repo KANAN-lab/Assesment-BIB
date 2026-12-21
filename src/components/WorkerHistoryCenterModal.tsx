@@ -37,6 +37,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronDown,
+  GraduationCap,
 } from 'lucide-react';
 import { KaizenService } from '../lib/kaizenService';
 import { fetchIncidentReports, fetchRedemptionHistory } from '../lib/supabaseService';
@@ -62,6 +63,13 @@ import { ShiftHandoverEntity } from '../types/handover';
 import { KudoEntity } from '../types/kudos';
 import { DisciplinaryActionEntity, SanctionStatus } from '../types/disciplinary';
 import { SopModule, WorkerSopProgress } from '../types/sop';
+import {
+  TrainingOfflineService,
+  OFFLINE_SESSION_TYPE_LABEL,
+  OfflineTrainingSession,
+  OfflineTrainingAttendee,
+} from '../lib/trainingOfflineService';
+import { exportWorkerTrainingCertificatePdf } from '../lib/trainingReportPdf';
 
 export interface PointMutationEntry {
   id: string;
@@ -96,7 +104,7 @@ interface WorkerHistoryCenterModalProps {
   workerName: string;
   workerDivision?: string;
   workerRole?: string;
-  worker?: { division?: string; role?: string };
+  worker?: { division?: string; role?: string; employeeId?: string };
   initialTab?: 'ledger' | 'audits' | 'kaizen' | 'incidents' | 'disciplinary' | 'handovers' | 'kudos' | 'rewards' | 'sop';
 }
 
@@ -146,6 +154,14 @@ export function WorkerHistoryCenterModal({
   const [rewards, setRewards] = useState<RewardHistory[]>([]);
   const [completedSops, setCompletedSops] = useState<{ sop: SopModule; progress: WorkerSopProgress }[]>([]);
   const [totalSopModules, setTotalSopModules] = useState<number>(0);
+  const [offlineTrainings, setOfflineTrainings] = useState<
+    Array<{ session: OfflineTrainingSession; attendee: OfflineTrainingAttendee }>
+  >([]);
+  const [workerMeta, setWorkerMeta] = useState<{ employeeId: string; division: string; role: string }>(() => ({
+    employeeId: worker?.employeeId || workerId.replace(/^w-/, ''),
+    division: workerDivision ?? worker?.division ?? '-',
+    role: workerRole ?? worker?.role ?? '-',
+  }));
   const [tabPage, setTabPage] = useState<number>(1);
   const [tabPageSize, setTabPageSize] = useState<number>(10);
 
@@ -159,33 +175,77 @@ export function WorkerHistoryCenterModal({
   };
 
   const tabContainerRef = React.useRef<HTMLDivElement | null>(null);
-  const resolvedScopeRef = React.useRef<{ workerId: string; division?: string; role?: string } | null>(null);
+  const resolvedScopeRef = React.useRef<{ workerId: string; employeeId?: string; division?: string; role?: string } | null>(null);
 
-  const resolveWorkerScope = async (): Promise<{ division?: string; role?: string }> => {
+  const filterWorkerOfflineSessions = (
+    sessions: OfflineTrainingSession[],
+    targetWorkerId: string
+  ): Array<{ session: OfflineTrainingSession; attendee: OfflineTrainingAttendee }> => {
+    const result: Array<{ session: OfflineTrainingSession; attendee: OfflineTrainingAttendee }> = [];
+    for (const session of sessions) {
+      if (!session.attendees?.some((a) => a.workerId === targetWorkerId)) continue;
+      const attendee = session.attendees.find((a) => a.workerId === targetWorkerId);
+      if (attendee) {
+        result.push({ session, attendee });
+      }
+    }
+    return result;
+  };
+
+  const resolveWorkerScope = async (): Promise<{ employeeId?: string; division?: string; role?: string }> => {
+    const propEmployeeId = worker?.employeeId;
     const propDivision = workerDivision ?? worker?.division;
     const propRole = workerRole ?? worker?.role;
-    if (propDivision || propRole) {
-      return { division: propDivision, role: propRole };
+    if (propDivision && propRole && propEmployeeId) {
+      const meta = { employeeId: propEmployeeId, division: propDivision, role: propRole };
+      setWorkerMeta(meta);
+      return meta;
     }
     if (resolvedScopeRef.current && resolvedScopeRef.current.workerId === workerId) {
-      return { division: resolvedScopeRef.current.division, role: resolvedScopeRef.current.role };
+      const cached = {
+        employeeId: propEmployeeId || resolvedScopeRef.current.employeeId || workerId.replace(/^w-/, ''),
+        division: propDivision || resolvedScopeRef.current.division || '-',
+        role: propRole || resolvedScopeRef.current.role || '-',
+      };
+      setWorkerMeta(cached);
+      return {
+        employeeId: cached.employeeId,
+        division: propDivision || resolvedScopeRef.current.division,
+        role: propRole || resolvedScopeRef.current.role,
+      };
     }
     try {
       const cleanId = workerId.replace(/^w-/, '');
       const { data } = await supabase
         .from('workers')
-        .select('division, role')
+        .select('employee_id, division, role')
         .or(`id.eq.${workerId},employee_id.eq.${cleanId}`)
         .maybeSingle();
       const scope = {
         workerId,
-        division: data?.division || undefined,
-        role: data?.role || undefined,
+        employeeId: propEmployeeId || data?.employee_id || cleanId,
+        division: propDivision || data?.division || undefined,
+        role: propRole || data?.role || undefined,
       };
       resolvedScopeRef.current = scope;
-      return { division: scope.division, role: scope.role };
+      setWorkerMeta({
+        employeeId: scope.employeeId || cleanId,
+        division: scope.division || '-',
+        role: scope.role || '-',
+      });
+      return { employeeId: scope.employeeId, division: scope.division, role: scope.role };
     } catch {
-      return { division: undefined, role: undefined };
+      const fallback = {
+        employeeId: propEmployeeId || workerId.replace(/^w-/, ''),
+        division: propDivision,
+        role: propRole,
+      };
+      setWorkerMeta({
+        employeeId: fallback.employeeId,
+        division: fallback.division || '-',
+        role: fallback.role || '-',
+      });
+      return fallback;
     }
   };
 
@@ -524,9 +584,10 @@ export function WorkerHistoryCenterModal({
         setKaizens(data);
       } else if (activeTab === 'sop') {
         const { division: sopDiv, role: sopRole } = await resolveWorkerScope();
-        const [relevantMods, progMap] = await Promise.all([
+        const [relevantMods, progMap, sessions] = await Promise.all([
           fetchAllSopModules(sopDiv, sopRole),
           fetchWorkerSopProgress(workerId),
+          TrainingOfflineService.fetchSessions().catch(() => TrainingOfflineService.getLocalSessions()),
         ]);
         const activeRelevantMods = relevantMods.filter((m) => m.isActive !== false);
         const completed = activeRelevantMods
@@ -534,6 +595,7 @@ export function WorkerHistoryCenterModal({
           .map((m) => ({ sop: m, progress: progMap[m.id] }));
         setTotalSopModules(activeRelevantMods.length);
         setCompletedSops(completed);
+        setOfflineTrainings(filterWorkerOfflineSessions(sessions, workerId));
       } else if (activeTab === 'incidents') {
         const data = await fetchIncidentReports(workerId);
         setIncidents(data);
@@ -589,13 +651,31 @@ export function WorkerHistoryCenterModal({
     };
   }, [isOpen, activeTab, workerId, onClose]);
 
+  // Muat sesi training offline/OJT & profil singkat pekerja secara non-blocking saat modal terbuka
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    setOfflineTrainings(filterWorkerOfflineSessions(TrainingOfflineService.getLocalSessions(), workerId));
+    TrainingOfflineService.fetchSessions()
+      .then((sessions) => {
+        if (!cancelled) {
+          setOfflineTrainings(filterWorkerOfflineSessions(sessions, workerId));
+        }
+      })
+      .catch(() => {});
+    resolveWorkerScope().catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, workerId]);
+
   if (!isOpen) return null;
 
   const tabs = [
     { key: 'ledger', label: 'Buku Kas Poin', shortLabel: 'Buku Kas', icon: Coins, count: ledgerEntries.length },
     { key: 'audits', label: 'Penilaian BIB', shortLabel: 'Rapor BIB', icon: FileText, count: auditSessions.length },
     { key: 'kaizen', label: 'Ide Kaizen', shortLabel: 'Kaizen', icon: Lightbulb, count: kaizens.length },
-    { key: 'sop', label: 'SOP & K3 Academy', shortLabel: 'SOP K3', icon: BookOpen, count: completedSops.length },
+    { key: 'sop', label: 'SOP & K3 Academy', shortLabel: 'SOP K3', icon: BookOpen, count: completedSops.length + offlineTrainings.length },
     { key: 'incidents', label: 'Insiden K3', shortLabel: 'Insiden', icon: ShieldAlert, count: incidents.length },
     { key: 'disciplinary', label: 'Catatan SP & Sanksi', shortLabel: 'SP & Sanksi', icon: AlertOctagon, count: disciplinaryActions.length },
     { key: 'handovers', label: 'Serah Terima', shortLabel: 'Serah Terima', icon: ArrowRightLeft, count: handovers.length },
@@ -1230,7 +1310,22 @@ export function WorkerHistoryCenterModal({
                     </div>
                   ) : (
                     <div className="space-y-3">
-                      {paginateList(completedSops).map(({ sop, progress }) => (
+                      {paginateList(completedSops).map(({ sop, progress }) => {
+                        const hasPre = progress.preTestScore !== undefined && progress.preTestScore !== null;
+                        const postScore =
+                          progress.postTestScore !== undefined && progress.postTestScore !== null
+                            ? progress.postTestScore
+                            : progress.quizScore !== undefined && progress.quizScore !== null
+                            ? progress.quizScore
+                            : null;
+                        const computedGain =
+                          progress.learningGain !== undefined && progress.learningGain !== null
+                            ? progress.learningGain
+                            : hasPre && postScore !== null
+                            ? postScore - progress.preTestScore!
+                            : null;
+
+                        return (
                         <div
                           key={sop.id}
                           className="bg-zinc-900/70 border border-zinc-800 rounded-2xl p-4 space-y-3 hover:border-zinc-700 transition"
@@ -1253,12 +1348,31 @@ export function WorkerHistoryCenterModal({
                                   <CheckCircle2 className="w-3 h-3 text-emerald-400" />
                                   Tuntas
                                 </span>
+                                {(hasPre || progress.postTestScore !== undefined || computedGain !== null) && (
+                                  <span className="text-[10px] font-mono font-bold text-sky-300 bg-sky-950/70 px-2 py-0.5 rounded border border-sky-700/60 flex items-center gap-1">
+                                    <span>
+                                      Pre {hasPre ? `${progress.preTestScore}%` : '—'} → Post{' '}
+                                      {postScore !== null ? `${postScore}%` : '—'}
+                                    </span>
+                                    {computedGain !== null && (
+                                      <span
+                                        className={`ml-1 px-1 rounded ${
+                                          computedGain >= 0
+                                            ? 'bg-emerald-500/20 text-emerald-300'
+                                            : 'bg-rose-500/20 text-rose-300'
+                                        }`}
+                                      >
+                                        {computedGain >= 0 ? `+${computedGain}%` : `${computedGain}%`}
+                                      </span>
+                                    )}
+                                  </span>
+                                )}
                               </div>
                               <h4 className="font-bold text-sm text-white">{sop.title}</h4>
                             </div>
 
-                            <div className="flex items-center gap-2 sm:text-right">
-                              <div className="text-right">
+                            <div className="flex items-center justify-between sm:justify-end gap-2.5 sm:text-right">
+                              <div className="text-left sm:text-right">
                                 <span className="text-xs font-black text-amber-400 flex items-center gap-1 sm:justify-end">
                                   <Award className="w-3.5 h-3.5 text-amber-400" />
                                   +{sop.pointsReward || 50} PTS
@@ -1275,6 +1389,29 @@ export function WorkerHistoryCenterModal({
                                     : 'Terverifikasi'}
                                 </span>
                               </div>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  exportWorkerTrainingCertificatePdf({
+                                    workerName,
+                                    employeeId: workerMeta.employeeId,
+                                    division: workerMeta.division,
+                                    role: workerMeta.role,
+                                    moduleCode: sop.code,
+                                    moduleTitle: sop.title,
+                                    completedAt: progress.completedAt || new Date().toISOString(),
+                                    preTestScore: hasPre ? progress.preTestScore! : null,
+                                    postTestScore: postScore,
+                                    learningGain: computedGain,
+                                    methodLabel: 'Online LMS',
+                                  })
+                                }
+                                className="px-2.5 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 text-[11px] font-bold transition flex items-center gap-1.5 shrink-0"
+                                title="Unduh Bukti Kelulusan PDF Resmi"
+                              >
+                                <Download className="w-3.5 h-3.5" />
+                                <span>Bukti Lulus PDF</span>
+                              </button>
                             </div>
                           </div>
 
@@ -1289,7 +1426,7 @@ export function WorkerHistoryCenterModal({
                             </div>
                             <div className="flex items-center gap-1.5">
                               <CheckSquare className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                              <span>Kuis: {progress.quizScore || 100}/100</span>
+                              <span>Kuis: {postScore ?? 100}/100</span>
                             </div>
                             <div className="flex items-center gap-1.5">
                               <BookOpen className="w-3.5 h-3.5 text-purple-400 shrink-0" />
@@ -1297,7 +1434,8 @@ export function WorkerHistoryCenterModal({
                             </div>
                           </div>
                         </div>
-                      ))}
+                        );
+                      })}
                       <div className="rounded-xl border border-zinc-800 overflow-hidden">
                         <PaginationBar
                           currentPage={tabPage}
@@ -1310,6 +1448,142 @@ export function WorkerHistoryCenterModal({
                       </div>
                     </div>
                   )}
+
+                  {/* Riwayat Training Offline / OJT / Briefing */}
+                  <div className="pt-3 border-t border-zinc-800/90 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <GraduationCap className="w-4 h-4 text-sky-400" />
+                        <h3 className="text-xs sm:text-sm font-black text-white">
+                          Riwayat Training Offline / OJT / Briefing
+                        </h3>
+                      </div>
+                      <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-sky-500/10 text-sky-300 border border-sky-500/30">
+                        {offlineTrainings.length} Sesi
+                      </span>
+                    </div>
+
+                    {offlineTrainings.length === 0 ? (
+                      <div className="p-4 rounded-2xl bg-zinc-900/40 border border-zinc-800/80 text-center text-xs text-zinc-500">
+                        Belum ada catatan kehadiran training tatap muka, OJT lapangan, atau briefing K3.
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {offlineTrainings.map(({ session, attendee }) => {
+                          const hasPre = attendee.preTestScore !== undefined && attendee.preTestScore !== null;
+                          const hasPost = attendee.postTestScore !== undefined && attendee.postTestScore !== null;
+                          const gain =
+                            attendee.learningGain !== undefined && attendee.learningGain !== null
+                              ? attendee.learningGain
+                              : hasPre && hasPost
+                              ? attendee.postTestScore! - attendee.preTestScore!
+                              : null;
+                          const typeLabel =
+                            OFFLINE_SESSION_TYPE_LABEL[session.sessionType] || session.sessionType;
+
+                          return (
+                            <div
+                              key={`${session.id}_${attendee.id}`}
+                              className="bg-zinc-900/70 border border-zinc-800 rounded-2xl p-3.5 sm:p-4 space-y-2.5 hover:border-zinc-700 transition"
+                            >
+                              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                                <div className="space-y-1 min-w-0">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-sky-950/70 text-sky-300 border border-sky-700/60">
+                                      {typeLabel}
+                                    </span>
+                                    {session.moduleCode && (
+                                      <span className="font-mono text-[10px] font-bold text-zinc-300 bg-zinc-800 px-2 py-0.5 rounded border border-zinc-700">
+                                        {session.moduleCode}
+                                      </span>
+                                    )}
+                                    <span
+                                      className={`text-[10px] font-black px-2 py-0.5 rounded border ${
+                                        attendee.passed
+                                          ? 'bg-emerald-950/80 text-emerald-300 border-emerald-800/80'
+                                          : 'bg-amber-950/80 text-amber-300 border-amber-800/80'
+                                      }`}
+                                    >
+                                      {attendee.passed ? 'Lulus / Hadir' : 'Perlu Evaluasi'}
+                                    </span>
+                                    {(hasPre || hasPost || gain !== null) && (
+                                      <span className="text-[10px] font-mono font-bold text-indigo-300 bg-indigo-950/70 px-2 py-0.5 rounded border border-indigo-700/60">
+                                        Pre {hasPre ? `${attendee.preTestScore}%` : '—'} → Post{' '}
+                                        {hasPost ? `${attendee.postTestScore}%` : '—'}
+                                        {gain !== null && (
+                                          <span
+                                            className={`ml-1.5 ${
+                                              gain >= 0 ? 'text-emerald-300' : 'text-rose-300'
+                                            }`}
+                                          >
+                                            ({gain >= 0 ? `+${gain}%` : `${gain}%`})
+                                          </span>
+                                        )}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <h4 className="font-bold text-sm text-white">{session.title}</h4>
+                                </div>
+
+                                {attendee.passed && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      exportWorkerTrainingCertificatePdf({
+                                        workerName,
+                                        employeeId: workerMeta.employeeId,
+                                        division: workerMeta.division,
+                                        role: workerMeta.role,
+                                        moduleCode: session.moduleCode || session.sessionType.toUpperCase(),
+                                        moduleTitle: session.title,
+                                        completedAt: session.sessionDate || session.createdAt,
+                                        preTestScore: hasPre ? attendee.preTestScore! : null,
+                                        postTestScore: hasPost ? attendee.postTestScore! : null,
+                                        learningGain: gain,
+                                        methodLabel: typeLabel,
+                                      })
+                                    }
+                                    className="px-2.5 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 text-[11px] font-bold transition flex items-center gap-1.5 shrink-0 self-start"
+                                    title="Unduh Bukti Kelulusan PDF Sesi Offline/OJT"
+                                  >
+                                    <Download className="w-3.5 h-3.5" />
+                                    <span>Bukti Lulus PDF</span>
+                                  </button>
+                                )}
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-2 border-t border-zinc-800/80 text-[11px] text-zinc-400">
+                                <span className="flex items-center gap-1">
+                                  <Calendar className="w-3.5 h-3.5 text-zinc-500" />
+                                  {session.sessionDate
+                                    ? new Date(session.sessionDate + 'T00:00:00').toLocaleDateString('id-ID', {
+                                        day: '2-digit',
+                                        month: 'short',
+                                        year: 'numeric',
+                                      })
+                                    : '-'}
+                                </span>
+                                <span className="flex items-center gap-1">
+                                  <Clock className="w-3.5 h-3.5 text-zinc-500" />
+                                  {session.durationMinutes} menit
+                                </span>
+                                <span className="flex items-center gap-1">
+                                  <UserCheck className="w-3.5 h-3.5 text-sky-400" />
+                                  Trainer: <strong className="text-zinc-200">{session.trainerName}</strong>
+                                </span>
+                                {session.location && (
+                                  <span className="flex items-center gap-1">
+                                    <MapPin className="w-3.5 h-3.5 text-zinc-500" />
+                                    {session.location}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
 

@@ -1,9 +1,11 @@
 // src/lib/disciplinaryService.ts
 
 import { DisciplinaryActionEntity, ViolationLevel, ViolationCategory, SanctionStatus, DisciplinaryStats } from '../types/disciplinary';
+import { WorkerProfile } from '../types/assessment';
 import { NotificationEngine } from '../domain/NotificationEngine';
 import { SystemConfigService } from '../domain/SystemConfigService';
 import { DisciplinaryMatrixEngine } from '../domain/DisciplinaryMatrixEngine';
+import { TrainingAssignmentService } from '../domain/TrainingAssignmentService';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { safeLocalStorageSetItem } from './storageSanitizer';
@@ -18,6 +20,8 @@ const EVENT_UPDATED = 'gappy_disciplinary_updated';
 export type DisciplinaryActionRecord = DisciplinaryActionEntity & {
   pointsRefunded?: boolean;
   idempotencyKey?: string;
+  lmsRetrainingPassedAt?: string;
+  lmsPostTestScore?: number;
 };
 
 export const VIOLATION_META: Record<ViolationLevel, { label: string; badgeCls: string; defaultPoints: number; validityMonths: number }> = {
@@ -157,6 +161,8 @@ export class DisciplinaryService {
             evidencePhotoUrl: row.evidence_photo_url || row.evidencePhotoUrl,
             actionPlan: row.action_plan || row.actionPlan,
             pointsRefunded: Boolean(row.points_refunded ?? row.pointsRefunded ?? localMatch?.pointsRefunded ?? refundedIds.has(row.id)),
+            lmsRetrainingPassedAt: localMatch?.lmsRetrainingPassedAt,
+            lmsPostTestScore: localMatch?.lmsPostTestScore,
           };
         });
 
@@ -189,6 +195,8 @@ export class DisciplinaryService {
     params: Omit<DisciplinaryActionEntity, 'id' | 'documentRefNumber' | 'issuedAt' | 'isRetrainingCompleted' | 'status'> & {
       status?: SanctionStatus;
       idempotencyKey?: string;
+      mandatoryRetrainingSopCode?: string;
+      mandatoryRetrainingSopCategory?: string;
     }
   ): DisciplinaryActionEntity {
     const items = this.load();
@@ -207,7 +215,12 @@ export class DisciplinaryService {
     // Calculate expiry date using domain engine
     const expiryDate = DisciplinaryMatrixEngine.calculateExpiryDate(params.violationLevel);
 
-    const { idempotencyKey: _k, ...restParams } = params;
+    const {
+      idempotencyKey: _k,
+      mandatoryRetrainingSopCode,
+      mandatoryRetrainingSopCategory,
+      ...restParams
+    } = params;
     const newAction: DisciplinaryActionEntity = {
       ...restParams,
       id: `disc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -221,6 +234,41 @@ export class DisciplinaryService {
 
     items.unshift(newAction);
     this.save(items);
+
+    // Otomatis terbitkan tugas Re-Training di LMS saat SP K3 memiliki mandatoryRetrainingSopId (non-blocking)
+    if (newAction.mandatoryRetrainingSopId) {
+      const titleMatch = newAction.mandatoryRetrainingSopTitle?.match(/^\[([^\]]+)\]\s*(.+)$/);
+      const resolvedCode = mandatoryRetrainingSopCode || titleMatch?.[1]?.trim() || newAction.mandatoryRetrainingSopId;
+      const resolvedTitle = titleMatch?.[2]?.trim() || newAction.mandatoryRetrainingSopTitle || `Modul Re-Training SP K3 ${docRef}`;
+      const deadlineAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+      const targetWorker = {
+        id: newAction.workerId,
+        name: newAction.workerName,
+        employeeId: newAction.employeeId,
+        division: newAction.division,
+        role: newAction.role,
+      } as WorkerProfile;
+
+      TrainingAssignmentService.createManualAssignments({
+        assignmentType: 'retraining',
+        sourceType: 'disciplinary_sp',
+        sourceRefId: newAction.id,
+        modules: [
+          {
+            id: newAction.mandatoryRetrainingSopId,
+            code: resolvedCode,
+            title: resolvedTitle,
+            category: (mandatoryRetrainingSopCategory || 'K3 & Safety') as any,
+          },
+        ],
+        targetWorkers: [targetWorker],
+        deadlineAt,
+        assignedBy: newAction.issuedBy || 'Supervisor HSE',
+        notes: `Wajib Re-Training SP K3 ${docRef}`,
+      }).catch((err) => {
+        console.warn('[DisciplinaryService] Gagal menerbitkan tugas Re-Training SP K3 otomatis:', err);
+      });
+    }
 
     // Otomatis kurangi poin pekerja via RPC Supabase jika ada penalti poin
     if (params.pointDeduction && params.pointDeduction > 0) {
@@ -281,6 +329,68 @@ export class DisciplinaryService {
     });
 
     return newAction;
+  }
+
+  /**
+   * Catat kelulusan Post-Test LMS untuk SP K3 terkait TANPA mengubah status aktif / penalti / masa berlaku SP
+   * (masa berlaku & pemutihan SP terikat kontrak kerja dan tetap membutuhkan verifikasi resmi Supervisor).
+   */
+  public static markLmsRetrainingPassed(
+    workerId: string,
+    sopIdOrCode: string,
+    postTestScore?: number,
+    sopCodeFallback?: string
+  ): boolean {
+    if (!workerId || !sopIdOrCode) return false;
+    const items = this.load();
+    const needleA = sopIdOrCode.trim().toUpperCase();
+    const needleB = (sopCodeFallback || '').trim().toUpperCase();
+    let changed = false;
+
+    const updated = items.map((action) => {
+      const workerMatch = action.workerId === workerId || action.employeeId === workerId;
+      if (!workerMatch || action.isRetrainingCompleted || action.status === 'resolved' || !action.mandatoryRetrainingSopId) {
+        return action;
+      }
+
+      const sopIdUpper = action.mandatoryRetrainingSopId.trim().toUpperCase();
+      const titleUpper = (action.mandatoryRetrainingSopTitle || '').toUpperCase();
+      const sopMatches =
+        sopIdUpper === needleA ||
+        (needleB !== '' && sopIdUpper === needleB) ||
+        titleUpper.includes(`[${needleA}]`) ||
+        (needleB !== '' && titleUpper.includes(`[${needleB}]`));
+
+      if (!sopMatches) return action;
+
+      changed = true;
+      NotificationEngine.addNotification({
+        recipientId: 'supervisor',
+        recipientRole: 'supervisor',
+        title: `✅ LMS Re-Training SP K3 Lulus — Siap Verifikasi SPV`,
+        message: `${action.workerName} lulus Post-Test modul re-training untuk ${action.documentRefNumber}${
+          postTestScore !== undefined ? ` (Skor ${postTestScore}%)` : ''
+        }. Status & masa berlaku SP tetap aktif sesuai kontrak; silakan lakukan verifikasi di panel Sanksi K3.`,
+        type: 'system',
+        metadata: {
+          dedupeKey: `sp_lms_passed:${action.id}:${new Date().toISOString().slice(0, 10)}`,
+          actionId: action.id,
+          workerId: action.workerId,
+          postTestScore,
+        },
+      });
+
+      return {
+        ...action,
+        lmsRetrainingPassedAt: new Date().toISOString(),
+        lmsPostTestScore: postTestScore ?? action.lmsPostTestScore,
+      };
+    });
+
+    if (changed) {
+      this.save(updated);
+    }
+    return changed;
   }
 
   public static completeRetraining(actionId: string, resolutionNotes?: string): boolean {

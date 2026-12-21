@@ -28,7 +28,11 @@ import {
   calculateSopCompliance,
 } from '../lib/sopService';
 import { SystemConfigService } from '../domain/SystemConfigService';
-import { TrainingAssignmentService } from '../domain/TrainingAssignmentService';
+import {
+  TrainingAssignmentService,
+  TrainingAssignmentRecord,
+} from '../domain/TrainingAssignmentService';
+import { DisciplinaryService } from '../lib/disciplinaryService';
 import { lazyWithRetry } from '../lib/lazyWithRetry';
 const SopSlideshowModal = lazyWithRetry(() => import('./SopSlideshowModal').then(m => ({ default: m.SopSlideshowModal })));
 
@@ -58,7 +62,20 @@ export const SopLibraryModal: React.FC<SopLibraryModalProps> = ({
   const [selectedCategory, setSelectedCategory] = useState<string>('Semua');
   const [filterMandatoryOnly, setFilterMandatoryOnly] = useState(false);
   const [activeReadingModule, setActiveReadingModule] = useState<SopModule | null>(null);
-  const [assignedModuleCodes, setAssignedModuleCodes] = useState<string[]>([]);
+  const [activeAssignments, setActiveAssignments] = useState<TrainingAssignmentRecord[]>([]);
+
+  const findActiveAssignmentForModule = (mod: SopModule | null): TrainingAssignmentRecord | null => {
+    if (!mod) return null;
+    const modCodeUpper = mod.code.toUpperCase();
+    return (
+      activeAssignments.find(
+        (a) =>
+          !a.isCompleted &&
+          a.status !== 'cancelled' &&
+          (a.moduleCode.toUpperCase() === modCodeUpper || a.moduleId === mod.id)
+      ) || null
+    );
+  };
 
   // Load SOP modules & worker progress
   const loadData = async () => {
@@ -69,10 +86,10 @@ export const SopLibraryModal: React.FC<SopLibraryModalProps> = ({
         fetchWorkerSopProgress(workerId),
       ]);
 
-      // Load active gap training assignments
-      const activeAssignments = TrainingAssignmentService.getActiveAssignmentsForWorker(workerId);
-      const assignedCodes = activeAssignments.map((a) => a.moduleCode.toUpperCase());
-      setAssignedModuleCodes(assignedCodes);
+      // Load active training / re-training assignments
+      const currentActive = TrainingAssignmentService.getActiveAssignmentsForWorker(workerId);
+      setActiveAssignments(currentActive);
+      const assignedCodes = currentActive.map((a) => a.moduleCode.toUpperCase());
 
       // Pastikan modul tugas re-training atau initialModuleCode tetap muncul meski target divisi/role berbeda
       const requiredCodes = new Set<string>(assignedCodes);
@@ -127,11 +144,17 @@ export const SopLibraryModal: React.FC<SopLibraryModalProps> = ({
     };
     window.addEventListener('keydown', handleKeyDown);
 
+    const handleAssignmentsSync = () => {
+      setActiveAssignments(TrainingAssignmentService.getActiveAssignmentsForWorker(workerId));
+    };
+    window.addEventListener('bib_training_assignments_updated', handleAssignmentsSync);
+
     loadData();
 
     return () => {
       document.body.style.overflow = 'unset';
       window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('bib_training_assignments_updated', handleAssignmentsSync);
     };
   }, [workerId, workerDivision, workerRole, initialModuleCode, onClose]);
 
@@ -148,17 +171,30 @@ export const SopLibraryModal: React.FC<SopLibraryModalProps> = ({
       const updatedProg = await fetchWorkerSopProgress(workerId);
       setProgressMap(updatedProg);
 
-      // Mark gap re-training assignment as completed & notify supervisor
+      // Mark training / re-training assignment as completed dengan meta skor LMS & notify supervisor
       const completedModuleCode = activeReadingModule?.code || sopId;
       TrainingAssignmentService.markAssignmentCompleted(
         workerId,
         completedModuleCode,
-        _workerName
+        _workerName,
+        {
+          completionMode: 'online_lms',
+          preTestScore: meta?.preTestScore,
+          postTestScore: meta?.postTestScore,
+          postTestAttempts: meta?.postTestAttempts,
+        }
+      );
+
+      // Catat kelulusan Post-Test LMS untuk SP K3 terkait TANPA mengubah status aktif / penalti SP
+      DisciplinaryService.markLmsRetrainingPassed(
+        workerId,
+        activeReadingModule?.id || sopId,
+        meta?.postTestScore ?? quizScore,
+        completedModuleCode
       );
 
       // Refresh assigned list
-      const activeAssignments = TrainingAssignmentService.getActiveAssignmentsForWorker(workerId);
-      setAssignedModuleCodes(activeAssignments.map((a) => a.moduleCode.toUpperCase()));
+      setActiveAssignments(TrainingAssignmentService.getActiveAssignmentsForWorker(workerId));
 
       if (res.pointsAdded > 0 && onRewardEarned) {
         onRewardEarned(res.pointsAdded, res.message);
@@ -349,15 +385,24 @@ export const SopLibraryModal: React.FC<SopLibraryModalProps> = ({
               {filteredModules.map((item) => {
                 const prog = progressMap[item.id];
                 const isCompleted = prog?.isCompleted;
+                const activeAssign = findActiveAssignmentForModule(item);
 
                 return (
                   <div
                     key={item.id}
-                    className="bg-zinc-900/80 border border-zinc-800 rounded-xl p-4 flex flex-col justify-between relative hover:border-zinc-700 transition group"
+                    className={`bg-zinc-900/80 border rounded-xl p-4 flex flex-col justify-between relative transition group ${
+                      activeAssign
+                        ? activeAssign.status === 'needs_coaching' || activeAssign.sourceType === 'disciplinary_sp'
+                          ? 'border-red-500/60 hover:border-red-400'
+                          : activeAssign.assignmentType === 'training'
+                          ? 'border-sky-500/50 hover:border-sky-400'
+                          : 'border-rose-500/50 hover:border-rose-400'
+                        : 'border-zinc-800 hover:border-zinc-700'
+                    }`}
                   >
                     {/* Top Badges */}
                     <div>
-                      <div className="flex items-center justify-between mb-2">
+                      <div className="flex items-center justify-between mb-2 gap-1">
                         <div className="flex items-center gap-1.5">
                           {getCategoryIcon(item.category)}
                           <span className="font-mono text-[10px] font-bold text-zinc-400">
@@ -365,10 +410,29 @@ export const SopLibraryModal: React.FC<SopLibraryModalProps> = ({
                           </span>
                         </div>
 
-                        <div className="flex items-center gap-1">
-                          {assignedModuleCodes.includes(item.code.toUpperCase()) && !isCompleted && (
-                            <span className="bg-rose-950/90 text-rose-300 text-[9px] font-black px-1.5 py-0.5 rounded border border-rose-800/80 uppercase animate-pulse flex items-center gap-0.5" title="Ditugaskan otomatis dari hasil audit kompetensi BIB">
-                              <AlertTriangle className="w-2.5 h-2.5" /> Re-Training
+                        <div className="flex items-center gap-1 flex-wrap justify-end">
+                          {activeAssign && (
+                            <span
+                              className={`text-[9px] font-black px-1.5 py-0.5 rounded border uppercase flex items-center gap-0.5 ${
+                                activeAssign.status === 'needs_coaching'
+                                  ? 'bg-rose-950 text-rose-200 border-rose-600/80'
+                                  : activeAssign.sourceType === 'disciplinary_sp'
+                                  ? 'bg-red-950/90 text-red-300 border-red-700/80 animate-pulse'
+                                  : activeAssign.assignmentType === 'training'
+                                  ? 'bg-sky-950/90 text-sky-300 border-sky-700/80'
+                                  : 'bg-rose-950/90 text-rose-300 border-rose-800/80 animate-pulse'
+                              }`}
+                              title={activeAssign.notes || 'Penugasan aktif — wajib selesaikan siklus ini'}
+                            >
+                              {activeAssign.status === 'needs_coaching' ? (
+                                <><Lock className="w-2.5 h-2.5" /> Perlu Coaching</>
+                              ) : activeAssign.sourceType === 'disciplinary_sp' ? (
+                                <><AlertTriangle className="w-2.5 h-2.5" /> Wajib SP K3</>
+                              ) : activeAssign.assignmentType === 'training' ? (
+                                <><BookOpen className="w-2.5 h-2.5" /> Training Baru</>
+                              ) : (
+                                <><AlertTriangle className="w-2.5 h-2.5" /> Re-Training</>
+                              )}
                             </span>
                           )}
                           {item.slides?.some((s) => s.slideType === 'document_reader' && s.documentConfig?.storagePath) && (
@@ -381,7 +445,7 @@ export const SopLibraryModal: React.FC<SopLibraryModalProps> = ({
                               Wajib
                             </span>
                           )}
-                          {isCompleted ? (
+                          {isCompleted && !activeAssign ? (
                             <span className="bg-emerald-950/80 text-emerald-300 text-[9px] font-black px-1.5 py-0.5 rounded border border-emerald-800/60 flex items-center gap-0.5">
                               <Check className="w-2.5 h-2.5" /> Selesai
                             </span>
@@ -426,12 +490,29 @@ export const SopLibraryModal: React.FC<SopLibraryModalProps> = ({
                       <button
                         onClick={() => setActiveReadingModule(item)}
                         className={`w-full py-2 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-md ${
-                          isCompleted
+                          activeAssign
+                            ? activeAssign.sourceType === 'disciplinary_sp' || activeAssign.status === 'needs_coaching'
+                              ? 'bg-red-600 hover:bg-red-500 text-white shadow-red-950/40'
+                              : activeAssign.assignmentType === 'training'
+                              ? 'bg-sky-600 hover:bg-sky-500 text-white shadow-sky-950/40'
+                              : 'bg-rose-600 hover:bg-rose-500 text-white shadow-rose-950/40'
+                            : isCompleted
                             ? 'bg-zinc-800 hover:bg-zinc-700 text-zinc-300 border border-zinc-700'
                             : 'bg-purple-600 hover:bg-purple-500 text-white shadow-purple-900/30'
                         }`}
                       >
-                        {isCompleted ? (
+                        {activeAssign ? (
+                          <>
+                            <Play className="w-3.5 h-3.5 fill-current" />
+                            <span>
+                              {activeAssign.status === 'needs_coaching'
+                                ? 'Buka Materi (Perlu Coaching)'
+                                : isCompleted
+                                ? 'Mulai Siklus Re-Training'
+                                : 'Kerjakan Tugas Modul'}
+                            </span>
+                          </>
+                        ) : isCompleted ? (
                           <>
                             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
                             <span>Buka Ulang Deck</span>
@@ -465,6 +546,7 @@ export const SopLibraryModal: React.FC<SopLibraryModalProps> = ({
           <SopSlideshowModal
             module={activeReadingModule}
             isAlreadyCompleted={progressMap[activeReadingModule.id]?.isCompleted}
+            activeAssignment={findActiveAssignmentForModule(activeReadingModule)}
             workerId={workerId}
             workerName={_workerName}
             onClose={() => setActiveReadingModule(null)}

@@ -40,9 +40,14 @@ import {
 } from '../types/disciplinary';
 import {
   DisciplinaryService,
+  DisciplinaryActionRecord,
   VIOLATION_META,
   CATEGORY_META,
 } from '../lib/disciplinaryService';
+import {
+  TrainingAssignmentService,
+  TrainingAssignmentRecord,
+} from '../domain/TrainingAssignmentService';
 import { IdempotencyEngine } from '../domain/IdempotencyEngine';
 import { fetchAllSopModules } from '../lib/sopService';
 import { SopModule } from '../types/sop';
@@ -62,6 +67,7 @@ export const DisciplinaryPanel: React.FC<DisciplinaryPanelProps> = ({
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<'list' | 'create' | 'matrix'>('list');
   const [actions, setActions] = useState<DisciplinaryActionEntity[]>([]);
+  const [trainingAssignments, setTrainingAssignments] = useState<TrainingAssignmentRecord[]>([]);
   const [sopModules, setSopModules] = useState<SopModule[]>([]);
   const [listPage, setListPage] = useState(1);
   const [listPageSize, setListPageSize] = useState(10);
@@ -99,17 +105,42 @@ export const DisciplinaryPanel: React.FC<DisciplinaryPanelProps> = ({
   // Load Data
   const reloadData = () => {
     setActions(DisciplinaryService.getAllActions());
+    setTrainingAssignments(TrainingAssignmentService.getAssignments());
   };
 
   useEffect(() => {
     reloadData();
     DisciplinaryService.fetchActionsFromSupabase().then(setActions).catch(() => {});
+    TrainingAssignmentService.fetchFromSupabase().then(setTrainingAssignments).catch(() => {});
     fetchAllSopModules().then(setSopModules).catch(() => {});
 
     const handler = () => reloadData();
     window.addEventListener('gappy_disciplinary_updated', handler);
-    return () => window.removeEventListener('gappy_disciplinary_updated', handler);
+    window.addEventListener('bib_training_assignments_updated', handler);
+    return () => {
+      window.removeEventListener('gappy_disciplinary_updated', handler);
+      window.removeEventListener('bib_training_assignments_updated', handler);
+    };
   }, []);
+
+  const getLinkedTrainingAssignment = (
+    action: DisciplinaryActionEntity
+  ): TrainingAssignmentRecord | undefined => {
+    if (!action.mandatoryRetrainingSopId) return undefined;
+    const byRef = trainingAssignments.find(
+      (t) => t.sourceRefId === action.id && t.status !== 'cancelled'
+    );
+    if (byRef) return byRef;
+
+    const titleUpper = (action.mandatoryRetrainingSopTitle || '').toUpperCase();
+    return trainingAssignments.find(
+      (t) =>
+        t.workerId === action.workerId &&
+        t.status !== 'cancelled' &&
+        (t.moduleId === action.mandatoryRetrainingSopId ||
+          (t.moduleCode && titleUpper.includes(`[${t.moduleCode.toUpperCase()}]`)))
+    );
+  };
 
   // Sync point deduction when violation level changes
   const handleLevelChange = (lvl: ViolationLevel) => {
@@ -224,6 +255,8 @@ export const DisciplinaryPanel: React.FC<DisciplinaryPanelProps> = ({
         description,
         pointDeduction: Number(pointDeduction) || 0,
         mandatoryRetrainingSopId: sop?.id,
+        mandatoryRetrainingSopCode: sop?.code,
+        mandatoryRetrainingSopCategory: sop?.category,
         mandatoryRetrainingSopTitle: sop ? `[${sop.code}] ${sop.title}` : undefined,
         issuedBy: issuerName || 'Supervisor HSE',
         actionPlan: actionPlan || undefined,
@@ -529,23 +562,56 @@ export const DisciplinaryPanel: React.FC<DisciplinaryPanelProps> = ({
 
                           <td className="p-3.5 align-top">
                             {action.mandatoryRetrainingSopTitle ? (
-                              <div className="space-y-1">
-                                <div className="text-xs font-semibold text-cyan-300 line-clamp-1">
-                                  {action.mandatoryRetrainingSopTitle}
-                                </div>
-                                {action.isRetrainingCompleted ? (
-                                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-400 bg-emerald-950/40 px-2 py-0.5 rounded border border-emerald-500/20">
-                                    <CheckCircle className="w-3 h-3" /> Selesai
-                                  </span>
-                                ) : (
-                                  <button
-                                    onClick={() => setVerifyingAction(action)}
-                                    className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-400 bg-amber-950/40 hover:bg-amber-900/60 px-2 py-0.5 rounded border border-amber-500/30 transition"
-                                  >
-                                    <Clock className="w-3 h-3" /> Verifikasi Lulus
-                                  </button>
-                                )}
-                              </div>
+                              (() => {
+                                const linkedAssign = getLinkedTrainingAssignment(action);
+                                const actionRec = action as DisciplinaryActionRecord;
+                                const lmsPassed = Boolean(
+                                  linkedAssign?.isCompleted || actionRec.lmsRetrainingPassedAt
+                                );
+                                const lmsScore =
+                                  linkedAssign?.postTestScore ?? actionRec.lmsPostTestScore;
+                                const needsCoaching = linkedAssign?.status === 'needs_coaching';
+
+                                return (
+                                  <div className="space-y-1">
+                                    <div className="text-xs font-semibold text-cyan-300 line-clamp-1">
+                                      {action.mandatoryRetrainingSopTitle}
+                                    </div>
+                                    {action.isRetrainingCompleted ? (
+                                      <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-400 bg-emerald-950/40 px-2 py-0.5 rounded border border-emerald-500/20">
+                                        <CheckCircle className="w-3 h-3" /> Selesai
+                                      </span>
+                                    ) : (
+                                      <div className="flex flex-col items-start gap-1">
+                                        {lmsPassed && (
+                                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-300 bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-500/40">
+                                            <CheckCircle2 className="w-3 h-3 shrink-0" />
+                                            <span>
+                                              {lmsScore !== undefined
+                                                ? `LMS Lulus (Post-Test ${lmsScore}%) — Siap Verifikasi SPV`
+                                                : 'LMS Lulus — Siap Verifikasi SPV'}
+                                            </span>
+                                          </span>
+                                        )}
+                                        {!lmsPassed && needsCoaching && (
+                                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-300 bg-rose-950/60 px-2 py-0.5 rounded border border-rose-500/40">
+                                            <AlertTriangle className="w-3 h-3 shrink-0" />
+                                            <span>
+                                              Perlu Coaching SPV ({linkedAssign?.postTestAttempts || 3}× gagal)
+                                            </span>
+                                          </span>
+                                        )}
+                                        <button
+                                          onClick={() => setVerifyingAction(action)}
+                                          className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-400 bg-amber-950/40 hover:bg-amber-900/60 px-2 py-0.5 rounded border border-amber-500/30 transition"
+                                        >
+                                          <Clock className="w-3 h-3" /> Verifikasi Lulus
+                                        </button>
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })()
                             ) : (
                               <span className="text-zinc-600 text-[11px]">-</span>
                             )}
@@ -933,6 +999,22 @@ export const DisciplinaryPanel: React.FC<DisciplinaryPanelProps> = ({
               <div>Pekerja: <span className="font-bold text-white">{verifyingAction.workerName}</span></div>
               <div>No SK: <span className="font-mono text-indigo-400">{verifyingAction.documentRefNumber}</span></div>
               <div>Modul SOP: <span className="font-semibold text-cyan-400">{verifyingAction.mandatoryRetrainingSopTitle}</span></div>
+              {(() => {
+                const linked = getLinkedTrainingAssignment(verifyingAction);
+                const rec = verifyingAction as DisciplinaryActionRecord;
+                const score = linked?.postTestScore ?? rec.lmsPostTestScore;
+                if (!linked?.isCompleted && !rec.lmsRetrainingPassedAt) return null;
+                return (
+                  <div className="pt-1.5 mt-1.5 border-t border-zinc-800 text-[11px] text-emerald-300 font-semibold flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {score !== undefined
+                        ? `LMS Lulus (Post-Test ${score}%) — Siap Verifikasi SPV`
+                        : 'LMS Lulus — Siap Verifikasi SPV'}
+                    </span>
+                  </div>
+                );
+              })()}
             </div>
 
             <div>

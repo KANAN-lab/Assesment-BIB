@@ -14,6 +14,61 @@ const LOCAL_STORAGE_SOP_PROGRESS_KEY = 'bib_sop_worker_progress_v2';
 const LOCAL_STORAGE_SOP_CUSTOM_MODULES_KEY = 'bib_sop_custom_modules_v2';
 
 /**
+ * Memetakan baris tabel `sop_modules` ke `SopModule` dengan fallback aman
+ * bila kolom baru (`audit_categories`, `max_post_test_attempts`) belum tersedia di DB.
+ */
+export function rowToSopModule(row: any, defaultMod?: any): SopModule {
+  const slides =
+    Array.isArray(row.slides_data) && row.slides_data.length > 0
+      ? row.slides_data
+      : (defaultMod?.slides || []);
+
+  const rawAuditCats = row.audit_categories ?? row.auditCategories ?? defaultMod?.auditCategories;
+  const auditCategories = Array.isArray(rawAuditCats)
+    ? rawAuditCats.map((c: any) => String(c).trim()).filter(Boolean)
+    : undefined;
+
+  const rawMaxAttempts =
+    row.max_post_test_attempts ?? row.maxPostTestAttempts ?? defaultMod?.maxPostTestAttempts;
+  const parsedMaxAttempts = Number(rawMaxAttempts);
+  const maxPostTestAttempts =
+    Number.isFinite(parsedMaxAttempts) && parsedMaxAttempts > 0
+      ? Math.floor(parsedMaxAttempts)
+      : undefined;
+
+  return {
+    id: row.id,
+    code: row.code,
+    title: row.title,
+    description: row.description || defaultMod?.description || '',
+    category: row.category,
+    difficulty: row.difficulty || defaultMod?.difficulty || 'Beginner',
+    presentationFormat: row.presentation_format || defaultMod?.presentationFormat || 'micro_deck',
+    targetDivisions:
+      Array.isArray(row.target_divisions) && row.target_divisions.length > 0
+        ? row.target_divisions
+        : (defaultMod?.targetDivisions || ['ALL']),
+    targetRoles:
+      Array.isArray(row.target_roles) && row.target_roles.length > 0
+        ? row.target_roles
+        : (defaultMod?.targetRoles || ['ALL']),
+    estimatedMinutes: row.estimated_minutes || defaultMod?.estimatedMinutes || 3,
+    pointsReward: row.points_reward || defaultMod?.pointsReward || 50,
+    badgeIcon: row.badge_icon || defaultMod?.badgeIcon || 'BookOpen',
+    slides,
+    isMandatory: row.is_mandatory !== undefined ? !!row.is_mandatory : !!defaultMod?.isMandatory,
+    deadlineDays: row.deadline_days || defaultMod?.deadlineDays || 14,
+    auditCategories,
+    maxPostTestAttempts,
+    version: row.version || defaultMod?.version || 'v1.0',
+    isActive: row.is_active !== false,
+    author: row.author || defaultMod?.author || 'HSE & Ops Management',
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+/**
  * Fetch all SOP Modules with dynamic fallback to default seed data & offline cache
  */
 export async function fetchAllSopModules(
@@ -33,39 +88,7 @@ export async function fetchAllSopModules(
           const defaultMod = (defaultSopData as any[]).find(
             (d: any) => d.id === row.id || d.code === row.code
           );
-          const slides =
-            Array.isArray(row.slides_data) && row.slides_data.length > 0
-              ? row.slides_data
-              : (defaultMod?.slides || []);
-
-          return {
-            id: row.id,
-            code: row.code,
-            title: row.title,
-            description: row.description || defaultMod?.description || '',
-            category: row.category,
-            difficulty: row.difficulty || defaultMod?.difficulty || 'Beginner',
-            presentationFormat: row.presentation_format || defaultMod?.presentationFormat || 'micro_deck',
-            targetDivisions:
-              Array.isArray(row.target_divisions) && row.target_divisions.length > 0
-                ? row.target_divisions
-                : (defaultMod?.targetDivisions || ['ALL']),
-            targetRoles:
-              Array.isArray(row.target_roles) && row.target_roles.length > 0
-                ? row.target_roles
-                : (defaultMod?.targetRoles || ['ALL']),
-            estimatedMinutes: row.estimated_minutes || defaultMod?.estimatedMinutes || 3,
-            pointsReward: row.points_reward || defaultMod?.pointsReward || 50,
-            badgeIcon: row.badge_icon || defaultMod?.badgeIcon || 'BookOpen',
-            slides,
-            isMandatory: row.is_mandatory !== undefined ? !!row.is_mandatory : !!defaultMod?.isMandatory,
-            deadlineDays: row.deadline_days || defaultMod?.deadlineDays || 14,
-            version: row.version || defaultMod?.version || 'v1.0',
-            isActive: row.is_active !== false,
-            author: row.author || defaultMod?.author || 'HSE & Ops Management',
-            createdAt: row.created_at,
-            updatedAt: row.updated_at,
-          };
+          return rowToSopModule(row, defaultMod);
         });
 
         // Cache locally for offline availability

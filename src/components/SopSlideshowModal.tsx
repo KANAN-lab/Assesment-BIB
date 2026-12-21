@@ -32,6 +32,10 @@ import { formatGoogleDriveImageUrl, getGoogleDriveImageFallbackUrls } from '../l
 import { resolveGeminiApiKey, resolveCandidateModels } from '../lib/geminiService';
 import { generateGeminiViaProxy } from '../lib/geminiProxyClient';
 import { SystemConfigService } from '../domain/SystemConfigService';
+import {
+  TrainingAssignmentService,
+  TrainingAssignmentRecord,
+} from '../domain/TrainingAssignmentService';
 import { lazyWithRetry } from '../lib/lazyWithRetry';
 import { SopAssessmentRunner, SopAssessmentResult } from './SopAssessmentRunner';
 
@@ -188,6 +192,7 @@ const SopInteractiveImageCanvas: React.FC<SopInteractiveImageCanvasProps> = ({
 interface SopSlideshowModalProps {
   module: SopModule;
   isAlreadyCompleted?: boolean;
+  activeAssignment?: TrainingAssignmentRecord | null;
   workerId: string;
   workerName?: string;
   onClose: () => void;
@@ -202,6 +207,7 @@ interface SopSlideshowModalProps {
 export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
   module,
   isAlreadyCompleted = false,
+  activeAssignment = null,
   workerId,
   workerName,
   onClose,
@@ -237,6 +243,35 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
   const [pdfCompletedSlides, setPdfCompletedSlides] = useState<Record<string, boolean>>({});
   const [preTestResults, setPreTestResults] = useState<Record<string, SopAssessmentResult>>({});
   const [postTestResults, setPostTestResults] = useState<Record<string, SopAssessmentResult>>({});
+
+  // Siklus Ulang Independen (TRN-04): jika ada penugasan aktif, wajib selesaikan ulang materi + Post-Test
+  const hasActiveAssignment = Boolean(
+    activeAssignment && !activeAssignment.isCompleted && activeAssignment.status !== 'cancelled'
+  );
+  const effectiveAlreadyCompleted = isAlreadyCompleted && !hasActiveAssignment;
+  const maxPostTestAttempts = activeAssignment?.maxAttempts || module.maxPostTestAttempts || 3;
+
+  const [assignmentAttempts, setAssignmentAttempts] = useState<number>(
+    activeAssignment?.postTestAttempts || 0
+  );
+  const [isCoachingLocked, setIsCoachingLocked] = useState<boolean>(
+    Boolean(
+      hasActiveAssignment &&
+        (activeAssignment?.status === 'needs_coaching' ||
+          (activeAssignment?.postTestAttempts || 0) >= maxPostTestAttempts)
+    )
+  );
+
+  useEffect(() => {
+    const attemptsFromAssign = activeAssignment?.postTestAttempts || 0;
+    setAssignmentAttempts(attemptsFromAssign);
+    setIsCoachingLocked(
+      Boolean(
+        hasActiveAssignment &&
+          (activeAssignment?.status === 'needs_coaching' || attemptsFromAssign >= maxPostTestAttempts)
+      )
+    );
+  }, [activeAssignment?.id, activeAssignment?.status, activeAssignment?.postTestAttempts, hasActiveAssignment, maxPostTestAttempts]);
 
   const watermarkStamp = useMemo(() => {
     const nowWib = new Date().toLocaleDateString('id-ID', {
@@ -285,7 +320,7 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
     currentSlide.slideType === 'document_reader' &&
       (currentSlide.documentConfig?.storagePath || currentSlide.documentConfig?.documentUrl) &&
       currentSlide.documentConfig?.requireReadAllPages !== false &&
-      !isAlreadyCompleted &&
+      !effectiveAlreadyCompleted &&
       !pdfCompletedSlides[currentSlide.id]
   );
   const isPreTestSlideLocked = Boolean(
@@ -456,7 +491,7 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
 
   // Anti-speedrun timer reset on slide change & auto-narration on slide change
   useEffect(() => {
-    setSpeedrunTimer(isAlreadyCompleted ? 0 : 3);
+    setSpeedrunTimer(effectiveAlreadyCompleted ? 0 : 3);
     const interval = setInterval(() => {
       setSpeedrunTimer((prev) => {
         if (prev <= 1) {
@@ -494,7 +529,7 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
       clearInterval(interval);
       if (speakTimer) clearTimeout(speakTimer);
     };
-  }, [currentSlideIndex, isAlreadyCompleted, currentSlide, voiceoverMode, stopSpeech, speakSlide]);
+  }, [currentSlideIndex, effectiveAlreadyCompleted, currentSlide, voiceoverMode, stopSpeech, speakSlide]);
 
   // Reset state quiz_checkpoint hanya saat berpindah slide agar tidak terbawa antar slide
   useEffect(() => {
@@ -693,7 +728,7 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
         : undefined;
     const postTestAttempts =
       postVals.length > 0
-        ? postVals.reduce((sum, r) => sum + r.attempts, 0)
+        ? Math.max(...postVals.map((r) => r.attempts))
         : 1;
     const effectiveScore = postTestScore ?? 100;
 
@@ -918,14 +953,14 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
             {effectiveSlides.map((slide, idx) => (
               <div
                 key={slide.id || idx}
-                onClick={() => isAlreadyCompleted && setCurrentSlideIndex(idx)}
+                onClick={() => effectiveAlreadyCompleted && setCurrentSlideIndex(idx)}
                 className={`h-1.5 flex-1 rounded-full transition-all duration-300 ${
                   idx < currentSlideIndex
                     ? 'bg-emerald-500'
                     : idx === currentSlideIndex
                     ? 'bg-purple-500 shadow-sm shadow-purple-500/50'
                     : 'bg-zinc-800'
-                } ${isAlreadyCompleted ? 'cursor-pointer hover:opacity-80' : ''}`}
+                } ${effectiveAlreadyCompleted ? 'cursor-pointer hover:opacity-80' : ''}`}
                 title={`Slide ${idx + 1}: ${slide.title}`}
               />
             ))}
@@ -940,11 +975,31 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
               <span className="text-zinc-400 font-semibold truncate">
                 {module.title}
               </span>
-              {isAlreadyCompleted && (
+              {hasActiveAssignment ? (
+                <span
+                  className={`hidden sm:inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded border font-bold shrink-0 ${
+                    isCoachingLocked
+                      ? 'bg-rose-950/90 text-rose-300 border-rose-700/70'
+                      : activeAssignment?.sourceType === 'disciplinary_sp'
+                      ? 'bg-red-950/90 text-red-300 border-red-700/70'
+                      : activeAssignment?.assignmentType === 'training'
+                      ? 'bg-sky-950/90 text-sky-300 border-sky-700/70'
+                      : 'bg-amber-950/90 text-amber-300 border-amber-700/70'
+                  }`}
+                >
+                  {isCoachingLocked
+                    ? 'Perlu Coaching SPV'
+                    : activeAssignment?.sourceType === 'disciplinary_sp'
+                    ? 'Wajib SP K3 · Siklus Baru'
+                    : activeAssignment?.assignmentType === 'training'
+                    ? 'Training Baru'
+                    : 'Re-Training · Siklus Baru'}
+                </span>
+              ) : isAlreadyCompleted ? (
                 <span className="hidden sm:inline-flex items-center gap-1 text-[10px] bg-emerald-950/80 text-emerald-300 px-2 py-0.5 rounded border border-emerald-800/60 font-bold shrink-0">
                   <Check className="w-3 h-3" /> Sudah Selesai
                 </span>
-              )}
+              ) : null}
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
@@ -1349,7 +1404,7 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
                     documentUrl={currentSlide.documentConfig?.documentUrl}
                     fileName={currentSlide.documentConfig?.fileName || currentSlide.title}
                     watermarkLabel={watermarkStamp}
-                    requireReadAllPages={currentSlide.documentConfig?.requireReadAllPages !== false && !isAlreadyCompleted}
+                    requireReadAllPages={currentSlide.documentConfig?.requireReadAllPages !== false && !effectiveAlreadyCompleted}
                     onAllPagesViewed={() =>
                       setPdfCompletedSlides((prev) => ({ ...prev, [currentSlide.id]: true }))
                     }
@@ -1401,6 +1456,34 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
                   currentSlide.slideType === 'pre_test'
                     ? preTestResults[currentSlide.id] || null
                     : postTestResults[currentSlide.id] || null
+                }
+                maxAttempts={currentSlide.slideType === 'post_test' ? maxPostTestAttempts : undefined}
+                initialAttempts={
+                  currentSlide.slideType === 'post_test' && hasActiveAssignment ? assignmentAttempts : 0
+                }
+                isLockedForCoaching={
+                  currentSlide.slideType === 'post_test' && hasActiveAssignment ? isCoachingLocked : false
+                }
+                onAttemptRecorded={
+                  currentSlide.slideType === 'post_test'
+                    ? async (res) => {
+                        if (!res.passed && hasActiveAssignment) {
+                          const tracked = await TrainingAssignmentService.recordPostTestAttempt({
+                            workerId,
+                            moduleCodeOrId: activeAssignment?.moduleCode || module.code,
+                            preTestScore: latestPreTestScore ?? undefined,
+                            postTestScore: res.score,
+                            passed: false,
+                            workerName,
+                          });
+                          setAssignmentAttempts(tracked.attempts);
+                          if (tracked.lockedForCoaching) {
+                            setIsCoachingLocked(true);
+                          }
+                          return tracked;
+                        }
+                      }
+                    : undefined
                 }
                 onComplete={(res) => {
                   if (currentSlide.slideType === 'pre_test') {
@@ -1604,12 +1687,16 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
                 <span>
                   {isCompleting
                     ? 'Menyimpan...'
+                    : isPostTestSlideLocked && isCoachingLocked
+                    ? 'Post-Test Terkunci — Perlu Coaching SPV'
                     : isPostTestSlideLocked
                     ? 'Lulus Post-Test untuk Klaim Poin'
                     : isQuizCheckpointLocked
                     ? 'Jawab Kuis Checkpoint Dahulu'
                     : isPdfSlideLocked
                     ? 'Baca PDF s/d Halaman Terakhir'
+                    : hasActiveAssignment && isAlreadyCompleted
+                    ? 'Selesaikan Tugas & Simpan Hasil'
                     : isAlreadyCompleted
                     ? 'Selesai Membaca (Sudah Diklaim)'
                     : `Selesaikan & Klaim +${effectiveRewardPts} PTS`}

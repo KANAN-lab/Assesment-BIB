@@ -253,7 +253,14 @@ export type ActivityAction =
   | 'redemption_rejected'
   | 'worker_offboarded'
   | 'worker_reactivated'
-  | 'competency_audit_backdate';
+  | 'competency_audit_backdate'
+  | 'training_assigned'
+  | 'training_completed'
+  | 'training_cancelled'
+  | 'training_deadline_extended'
+  | 'training_coaching_unlocked'
+  | 'training_score_adjusted'
+  | 'training_offline_recorded';
 
 export interface WorkerRoleMutation {
   id: string;

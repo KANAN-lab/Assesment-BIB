@@ -181,6 +181,8 @@ export interface SopModule {
   slides: SopSlide[];
   isMandatory: boolean;                    // Apakah modul wajib baca kepatuhan
   deadlineDays?: number;                   // Batas hari penyelesaian sejak akun aktif
+  auditCategories?: string[];              // Kategori audit yang dipetakan dinamis ke modul ini
+  maxPostTestAttempts?: number;            // Batas percobaan Post-Test (default: 3)
   version: string;                         // Cth: 'v2.1'
   isActive: boolean;
   author: string;
