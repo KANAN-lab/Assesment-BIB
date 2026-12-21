@@ -31,6 +31,14 @@ const INTEGRITY_INDICATORS: { key: keyof IntegrityRatings; label: string; desc: 
   { key: 'accountability', label: 'Tanggung Jawab & Serah Terima', desc: 'Menuntaskan pekerjaan & koordinasi lintas shift dengan baik' },
 ];
 
+const INTEGRITY_SCALE_GUIDE: { level: number; label: string; desc: string; badgeCls: string }[] = [
+  { level: 1, label: 'Sangat Kurang', desc: 'Pelanggaran berulang / tidak jujur / abai prosedur', badgeCls: 'bg-rose-500/15 text-rose-300 border-rose-500/35' },
+  { level: 2, label: 'Kurang', desc: 'Sering perlu ditegur / tidak konsisten patuh SOP', badgeCls: 'bg-rose-500/10 text-rose-200 border-rose-500/25' },
+  { level: 3, label: 'Cukup (Standar)', desc: 'Memenuhi standar dasar, sesekali perlu diingatkan', badgeCls: 'bg-amber-500/15 text-amber-200 border-amber-500/35' },
+  { level: 4, label: 'Baik', desc: 'Konsisten jujur, disiplin & patuh SOP secara mandiri', badgeCls: 'bg-emerald-500/10 text-emerald-200 border-emerald-500/25' },
+  { level: 5, label: 'Teladan', desc: 'Sangat konsisten & menjadi panutan rekan lintas shift', badgeCls: 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40' },
+];
+
 const SANCTION_INTEGRITY_PENALTY: Record<ViolationLevel, number> = {
   coaching_verbal: 5,
   written_warning_1: 15,
@@ -1119,10 +1127,34 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
                   </div>
                 )}
 
+                {/* Panduan Rubrik Skala 1–5 (BARS / Likert 5-Tingkat, selaras Level 1–5 Matriks) */}
+                <div className="p-2.5 sm:p-3 rounded-xl bg-zinc-950/90 border border-cyan-500/25 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <div className="flex items-center gap-1.5 text-[11px] font-bold text-cyan-300">
+                      <Info className="w-3.5 h-3.5 shrink-0" />
+                      <span>Panduan Parameter Skala 1–5 (Standar Rubrik Perilaku / Likert 5-Tingkat)</span>
+                    </div>
+                    <span className="text-[11px] font-mono text-zinc-400">
+                      Rumus: (Total 4 Indikator / 20) × 100 − Sanksi Aktif
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-5 gap-1.5">
+                    {INTEGRITY_SCALE_GUIDE.map((g) => (
+                      <div key={g.level} className="px-2 py-1.5 rounded-lg bg-zinc-900/90 border border-zinc-800 flex sm:flex-col items-start gap-1.5 sm:gap-1">
+                        <span className={`px-1.5 py-0.5 rounded border font-mono text-[11px] font-black shrink-0 ${g.badgeCls}`}>
+                          {g.level} · {g.label}
+                        </span>
+                        <span className="text-[11px] text-zinc-300 leading-snug">{g.desc}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                   {INTEGRITY_INDICATORS.map((ind) => {
                     const val = integrityRatings[ind.key];
                     const isMissing = val === null;
+                    const selectedGuide = val !== null ? INTEGRITY_SCALE_GUIDE.find((g) => g.level === val) : null;
                     return (
                       <div
                         key={ind.key}
@@ -1137,17 +1169,22 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
                         <div>
                           <div className="flex items-center justify-between gap-1.5">
                             <div className="text-xs font-bold text-white">{ind.label}</div>
-                            {isMissing && (
+                            {isMissing ? (
                               <span className="text-[11px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/35 shrink-0">
                                 Pilih
                               </span>
-                            )}
+                            ) : selectedGuide ? (
+                              <span className={`text-[11px] font-bold px-1.5 py-0.5 rounded border shrink-0 ${selectedGuide.badgeCls}`}>
+                                {selectedGuide.label}
+                              </span>
+                            ) : null}
                           </div>
                           <div className="text-[11px] text-zinc-400 leading-snug mt-1">{ind.desc}</div>
                         </div>
                         <div className="flex items-center gap-1.5 pt-1">
                           {[1, 2, 3, 4, 5].map((ratingNum) => {
                             const active = val === ratingNum;
+                            const guide = INTEGRITY_SCALE_GUIDE[ratingNum - 1];
                             return (
                               <button
                                 key={ratingNum}
@@ -1163,7 +1200,7 @@ export const CompetencyAuditModal: React.FC<CompetencyAuditModalProps> = ({
                                       : 'bg-rose-600 text-white border-rose-400 shadow-sm'
                                     : 'bg-zinc-900 text-zinc-300 border-zinc-700 hover:border-zinc-500 hover:text-white'
                                 }`}
-                                title={`Set ${ind.label} = ${ratingNum} / 5`}
+                                title={`${ratingNum} (${guide.label}): ${guide.desc}`}
                               >
                                 {ratingNum}
                               </button>

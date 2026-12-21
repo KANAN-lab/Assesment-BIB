@@ -11,6 +11,14 @@ interface BibScoreInfoModalProps {
   onClose: () => void;
 }
 
+const INTEGRITY_SCALE_LEGEND = [
+  { level: '1', label: 'Sangat Kurang', desc: 'Pelanggaran berulang / abai prosedur', color: 'text-rose-300 bg-rose-500/15 border-rose-500/30' },
+  { level: '2', label: 'Kurang', desc: 'Sering perlu ditegur / kurang konsisten', color: 'text-rose-200 bg-rose-500/10 border-rose-500/20' },
+  { level: '3', label: 'Cukup (Standar)', desc: 'Memenuhi standar dasar kerja', color: 'text-amber-300 bg-amber-500/15 border-amber-500/30' },
+  { level: '4', label: 'Baik', desc: 'Konsisten & patuh SOP secara mandiri', color: 'text-emerald-200 bg-emerald-500/10 border-emerald-500/25' },
+  { level: '5', label: 'Teladan', desc: 'Sangat konsisten & jadi panutan tim', color: 'text-emerald-300 bg-emerald-500/20 border-emerald-400/35' },
+];
+
 const GRADE_SCALE = [
   { range: '90 – 100', label: 'Excellent (A+)', desc: 'Kompeten penuh, disiplin & konsisten menjadi teladan', color: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/25' },
   { range: '80 – 89.9', label: 'Good (A · Kompeten)', desc: 'Memenuhi standar kompetensi & integritas operasional', color: 'text-indigo-400 bg-indigo-500/10 border-indigo-500/25' },
@@ -224,6 +232,24 @@ export const BibScoreInfoModal: React.FC<BibScoreInfoModalProps> = ({ worker, on
                       <div className={`h-full rounded-full ${p.barColor}`} style={{ width: `${pct}%` }} />
                     </div>
                     <p className="text-[11px] text-zinc-400 leading-snug">{p.source}</p>
+                    {p.code === 'I' && (
+                      <div className="pt-2 mt-1 border-t border-zinc-800/80 space-y-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-cyan-300 font-semibold">
+                          <span>Acuan Skala 1–5 (Standar Likert 5-Tingkat · selaras Level 1–5 Matriks)</span>
+                          <span className="font-mono text-zinc-400">(Total / 20) × 100 − Sanksi Aktif</span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-5 gap-1.5">
+                          {INTEGRITY_SCALE_LEGEND.map((s) => (
+                            <div key={s.level} className="p-1.5 rounded-lg bg-zinc-950 border border-zinc-800/90 space-y-0.5">
+                              <span className={`inline-block px-1.5 py-0.5 rounded border font-mono text-[10px] font-bold ${s.color}`}>
+                                {s.level} · {s.label}
+                              </span>
+                              <div className="text-[10px] text-zinc-400 leading-tight">{s.desc}</div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 );
               })}
