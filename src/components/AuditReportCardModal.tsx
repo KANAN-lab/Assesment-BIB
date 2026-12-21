@@ -85,6 +85,7 @@ export const AuditReportCardModal: React.FC<AuditReportCardModalProps> = ({
   }, [session]);
 
   useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const timer = window.setTimeout(() => closeBtnRef.current?.focus(), 50);
     const onKeyDown = (e: KeyboardEvent) => {
@@ -93,7 +94,7 @@ export const AuditReportCardModal: React.FC<AuditReportCardModalProps> = ({
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.clearTimeout(timer);
-      document.body.style.overflow = 'unset';
+      document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [onClose]);
@@ -318,14 +319,14 @@ export const AuditReportCardModal: React.FC<AuditReportCardModalProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[10000] overflow-y-auto bg-black/85 backdrop-blur-sm p-3 sm:p-6 flex items-center justify-center min-h-screen animate-fade-in"
+      className="fixed inset-0 z-[10000] bg-black/85 backdrop-blur-sm p-0 sm:p-4 flex items-center justify-center animate-fade-in"
       onClick={onClose}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="audit-report-card-title"
-        className="relative w-full max-w-3xl max-h-[90vh] m-auto bg-zinc-900 border border-zinc-800 rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+        className="relative w-full max-w-3xl h-[100dvh] sm:h-auto sm:max-h-[92dvh] bg-zinc-900 border border-zinc-800 rounded-none sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -367,9 +368,9 @@ export const AuditReportCardModal: React.FC<AuditReportCardModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Tutup kartu hasil penilaian"
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition shrink-0"
+            className="w-10 h-10 flex items-center justify-center rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition shrink-0"
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5" />
           </button>
         </div>
 
@@ -401,7 +402,7 @@ export const AuditReportCardModal: React.FC<AuditReportCardModalProps> = ({
         )}
 
         {/* Body */}
-        <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4 custom-scrollbar text-xs">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-4 custom-scrollbar text-xs">
           {/* Score Hero Card */}
           <div className="p-4 rounded-xl bg-zinc-950 border border-zinc-800 space-y-3.5">
             <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-zinc-800">
@@ -590,7 +591,7 @@ export const AuditReportCardModal: React.FC<AuditReportCardModalProps> = ({
               </button>
 
               {showItemDetails && (
-                <div className="border-t border-zinc-800 divide-y divide-zinc-800/60 max-h-64 overflow-y-auto custom-scrollbar">
+                <div className="border-t border-zinc-800 divide-y divide-zinc-800/60">
                   {roleMatrixItems.map((item) => (
                     <div key={item.id} className="px-4 py-2 flex items-center justify-between gap-3 text-[11px]">
                       <div className="min-w-0">

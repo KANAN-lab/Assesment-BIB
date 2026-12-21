@@ -6,7 +6,14 @@ export default {
   ],
   theme: {
     extend: {
+      screens: {
+        xs: '400px',
+      },
       colors: {
+        zinc: {
+          750: '#323238',
+          850: '#1f1f23',
+        },
         brand: {
           50: '#eef2ff',
           100: '#e0e7ff',
@@ -20,6 +27,9 @@ export default {
           integrity: '#06b6d4', // Cyan
           benchmark: '#f59e0b', // Amber
         }
+      },
+      backdropBlur: {
+        xs: '2px',
       },
     },
   },

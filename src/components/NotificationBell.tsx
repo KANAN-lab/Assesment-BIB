@@ -48,7 +48,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
     window.addEventListener('gappy_notification_updated', handleEvent);
     window.addEventListener('storage', handleEvent);
 
-    const handleClickOutside = (e: MouseEvent) => {
+    const handleClickOutside = (e: PointerEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) {
         // Only close if not clicking within modal overlay
         const isOverlay = (e.target as HTMLElement)?.closest('.notification-modal-container');
@@ -57,13 +57,13 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
         }
       }
     };
-    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('pointerdown', handleClickOutside);
 
     return () => {
       window.removeEventListener('gappy_notification_received', handleEvent);
       window.removeEventListener('gappy_notification_updated', handleEvent);
       window.removeEventListener('storage', handleEvent);
-      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('pointerdown', handleClickOutside);
     };
   }, [currentUserId, currentRole, currentEmployeeId]);
 
@@ -145,7 +145,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
       {/* Responsive Dropdown / Mobile Modal Popover */}
       {isOpen && (
         <div
-          className="notification-modal-container fixed inset-x-3 top-16 max-w-md mx-auto sm:max-w-none sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96 bg-zinc-950 border border-zinc-800 rounded-3xl shadow-2xl z-50 overflow-hidden animate-fade-in flex flex-col max-h-[80vh] sm:max-h-[500px]"
+          className="notification-modal-container fixed inset-x-3 top-16 max-w-md mx-auto sm:max-w-none sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96 bg-zinc-950 border border-zinc-800 rounded-3xl shadow-2xl z-50 overflow-hidden animate-fade-in flex flex-col max-h-[82dvh] sm:max-h-[500px]"
         >
           {/* Header */}
           <div className="p-3.5 border-b border-zinc-800 bg-zinc-900/80 flex items-center justify-between shrink-0">
@@ -247,7 +247,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
           </div>
 
           {/* Notification List with Smooth Scroll */}
-          <div className="overflow-y-auto divide-y divide-zinc-800/60 custom-scrollbar flex-1">
+          <div className="overflow-y-auto overscroll-contain divide-y divide-zinc-800/60 custom-scrollbar flex-1">
             {filteredNotifications.length === 0 ? (
               <div className="p-8 text-center text-xs text-zinc-500 space-y-1">
                 <Bell className="w-6 h-6 text-zinc-700 mx-auto opacity-60" />
@@ -284,8 +284,9 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                   {/* Delete button */}
                   <button
                     onClick={(e) => handleDeleteNotification(e, n.id)}
-                    className="opacity-0 group-hover:opacity-100 p-1 text-zinc-500 hover:text-rose-400 rounded-md hover:bg-zinc-800 transition shrink-0"
+                    className="opacity-80 sm:opacity-0 sm:group-hover:opacity-100 p-1.5 min-w-[32px] min-h-[32px] flex items-center justify-center text-zinc-500 hover:text-rose-400 rounded-md hover:bg-zinc-800 transition shrink-0"
                     title="Hapus Notifikasi"
+                    aria-label="Hapus Notifikasi"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>

@@ -42,6 +42,7 @@ export const SopPdfCanvasViewer: React.FC<SopPdfCanvasViewerProps> = ({
   compact = false,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const viewportContainerRef = useRef<HTMLDivElement | null>(null);
   const pdfDocRef = useRef<any>(null);
   const renderTaskRef = useRef<any>(null);
 
@@ -50,10 +51,46 @@ export const SopPdfCanvasViewer: React.FC<SopPdfCanvasViewerProps> = ({
   const [pageNumber, setPageNumber] = useState<number>(1);
   const [numPages, setNumPages] = useState<number>(0);
   const [scale, setScale] = useState<number>(1.0);
+  const [viewportWidth, setViewportWidth] = useState<number>(0);
   const [isRenderingPage, setIsRenderingPage] = useState<boolean>(false);
   const [visitedPages, setVisitedPages] = useState<Set<number>>(() => new Set([1]));
   const [reloadSeed, setReloadSeed] = useState<number>(0);
   const allViewedNotifiedRef = useRef<boolean>(false);
+
+  // Hitung ulang lebar viewport saat HP/PDA diputar (portrait ↔ landscape) dengan debounce 150ms
+  useEffect(() => {
+    const el = viewportContainerRef.current;
+    if (!el) return;
+
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const syncWidth = () => {
+      const nextWidth = el.clientWidth;
+      if (nextWidth > 0) {
+        setViewportWidth((prev) => (Math.abs(prev - nextWidth) > 4 ? nextWidth : prev));
+      }
+    };
+    const scheduleSync = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(syncWidth, 150);
+    };
+
+    syncWidth();
+
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(scheduleSync);
+      observer.observe(el);
+    }
+    window.addEventListener('resize', scheduleSync);
+    window.addEventListener('orientationchange', scheduleSync);
+
+    return () => {
+      if (timer) clearTimeout(timer);
+      observer?.disconnect();
+      window.removeEventListener('resize', scheduleSync);
+      window.removeEventListener('orientationchange', scheduleSync);
+    };
+  }, []);
 
   // Blokir pintasan Ctrl+S / Ctrl+P saat viewer aktif
   useEffect(() => {
@@ -171,8 +208,10 @@ export const SopPdfCanvasViewer: React.FC<SopPdfCanvasViewerProps> = ({
     try {
       const page = await doc.getPage(pageNumber);
       const baseViewport = page.getViewport({ scale: 1 });
-      const containerWidth = canvas.parentElement?.clientWidth
-        ? Math.max(280, canvas.parentElement.clientWidth - 20)
+      const measuredWidth =
+        viewportWidth || viewportContainerRef.current?.clientWidth || canvas.parentElement?.clientWidth;
+      const containerWidth = measuredWidth
+        ? Math.max(240, measuredWidth - 20)
         : 640;
       const fitScale = Math.min(1.6, containerWidth / baseViewport.width);
       const effectiveScale = Math.max(0.5, fitScale * scale);
@@ -221,7 +260,7 @@ export const SopPdfCanvasViewer: React.FC<SopPdfCanvasViewerProps> = ({
     } finally {
       setIsRenderingPage(false);
     }
-  }, [status, pageNumber, numPages, scale, watermarkLabel]);
+  }, [status, pageNumber, numPages, scale, watermarkLabel, viewportWidth]);
 
   useEffect(() => {
     renderPage();
@@ -270,7 +309,7 @@ export const SopPdfCanvasViewer: React.FC<SopPdfCanvasViewerProps> = ({
             type="button"
             onClick={() => setScale((s) => Math.max(0.75, Number((s - 0.25).toFixed(2))))}
             disabled={status !== 'ready' || scale <= 0.75}
-            className="p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 disabled:opacity-30 text-zinc-300 border border-zinc-700/70"
+            className="min-w-[36px] min-h-[36px] flex items-center justify-center p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 disabled:opacity-30 text-zinc-300 border border-zinc-700/70"
             title="Perkecil"
           >
             <ZoomOut className="w-3.5 h-3.5" />
@@ -282,7 +321,7 @@ export const SopPdfCanvasViewer: React.FC<SopPdfCanvasViewerProps> = ({
             type="button"
             onClick={() => setScale((s) => Math.min(1.75, Number((s + 0.25).toFixed(2))))}
             disabled={status !== 'ready' || scale >= 1.75}
-            className="p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 disabled:opacity-30 text-zinc-300 border border-zinc-700/70"
+            className="min-w-[36px] min-h-[36px] flex items-center justify-center p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 disabled:opacity-30 text-zinc-300 border border-zinc-700/70"
             title="Perbesar"
           >
             <ZoomIn className="w-3.5 h-3.5" />
@@ -292,7 +331,8 @@ export const SopPdfCanvasViewer: React.FC<SopPdfCanvasViewerProps> = ({
 
       {/* Canvas Viewport */}
       <div
-        className={`relative w-full overflow-auto rounded-lg bg-zinc-900/90 border border-zinc-800 flex items-start justify-center p-2.5 custom-scrollbar ${
+        ref={viewportContainerRef}
+        className={`relative w-full overflow-auto overscroll-contain rounded-lg bg-zinc-900/90 border border-zinc-800 flex items-start justify-center p-2.5 custom-scrollbar ${
           compact ? 'max-h-[340px] min-h-[220px]' : 'max-h-[460px] min-h-[280px]'
         }`}
       >
@@ -342,7 +382,7 @@ export const SopPdfCanvasViewer: React.FC<SopPdfCanvasViewerProps> = ({
               type="button"
               onClick={() => setPageNumber((p) => Math.max(1, p - 1))}
               disabled={pageNumber <= 1}
-              className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 disabled:opacity-30 text-zinc-200 border border-zinc-700 text-[11px] font-bold inline-flex items-center gap-1"
+              className="min-h-[38px] px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 disabled:opacity-30 text-zinc-200 border border-zinc-700 text-[11px] font-bold inline-flex items-center gap-1"
             >
               <ChevronLeft className="w-3.5 h-3.5" /> Hal Prev
             </button>
@@ -353,7 +393,7 @@ export const SopPdfCanvasViewer: React.FC<SopPdfCanvasViewerProps> = ({
               type="button"
               onClick={() => setPageNumber((p) => Math.min(numPages, p + 1))}
               disabled={pageNumber >= numPages}
-              className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-30 text-white text-[11px] font-bold inline-flex items-center gap-1"
+              className="min-h-[38px] px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-30 text-white text-[11px] font-bold inline-flex items-center gap-1"
             >
               Hal Next <ChevronRight className="w-3.5 h-3.5" />
             </button>

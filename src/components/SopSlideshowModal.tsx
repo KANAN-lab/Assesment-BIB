@@ -593,22 +593,31 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
 
   // Keyboard navigation & body scroll lock
   useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowRight' || e.key === 'Space') {
+      if (e.key === 'Escape') {
+        onClose();
+        return;
+      }
+      const activeTag = document.activeElement?.tagName;
+      if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') {
+        return;
+      }
+      if (e.key === 'ArrowRight' || e.key === ' ') {
+        if (e.key === ' ' && activeTag === 'BUTTON') return;
+        if (e.key === ' ') e.preventDefault();
         if (speedrunTimer === 0 && !isLastSlide && !isSlideAdvanceBlocked) {
           setCurrentSlideIndex((prev) => Math.min(totalSlides - 1, prev + 1));
         }
       } else if (e.key === 'ArrowLeft') {
         setCurrentSlideIndex((prev) => Math.max(0, prev - 1));
-      } else if (e.key === 'Escape') {
-        onClose();
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => {
-      document.body.style.overflow = 'unset';
+      document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [speedrunTimer, isLastSlide, isSlideAdvanceBlocked, totalSlides, onClose]);
@@ -866,11 +875,11 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-[9999] overflow-y-auto bg-black/90 backdrop-blur-xl p-3 sm:p-6 flex items-center justify-center min-h-screen animate-fade-in">
-      <div className="card-elevated w-full max-w-3xl min-h-[580px] max-h-[92vh] flex flex-col justify-between p-4 sm:p-6 relative border border-zinc-700/80 shadow-2xl overflow-y-auto custom-scrollbar">
+    <div className="fixed inset-0 z-[9999] bg-black/90 backdrop-blur-xl p-0 sm:p-4 flex items-center justify-center animate-fade-in">
+      <div className="card-elevated w-full max-w-3xl h-[100dvh] sm:h-auto sm:max-h-[92dvh] rounded-none sm:rounded-2xl flex flex-col overflow-hidden p-4 sm:p-6 relative border border-zinc-700/80 shadow-2xl">
         
         {/* ─── 1. TOP HEADER: Story-Bar & Module Info ─── */}
-        <div>
+        <div className="shrink-0">
           {/* Segmented Story Progress Bar */}
           <div className="flex items-center gap-1.5 mb-3">
             {effectiveSlides.map((slide, idx) => (
@@ -938,8 +947,10 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
 
               {/* Close Button */}
               <button
+                type="button"
                 onClick={onClose}
-                className="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800 transition"
+                aria-label="Tutup modul SOP"
+                className="w-10 h-10 flex items-center justify-center text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800 transition shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -948,7 +959,7 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
         </div>
 
         {/* ─── 2. MAIN SLIDE CONTENT BODY ─── */}
-        <div className="my-auto py-4 animate-fade-in space-y-4">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain py-4 animate-fade-in space-y-4 custom-scrollbar">
           
           {/* Slide Category & Number Badge */}
           <div className="flex items-center justify-between">
@@ -1092,10 +1103,12 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
                 >
                   {currentSlide.hotspots.map((hs) => (
                     <button
+                      type="button"
                       key={hs.id}
                       onClick={() => setActiveHotspotId(activeHotspotId === hs.id ? null : hs.id)}
+                      aria-label={hs.label}
                       style={{ left: `${hs.xPercent}%`, top: `${hs.yPercent}%` }}
-                      className={`absolute -translate-x-1/2 -translate-y-1/2 z-20 flex items-center justify-center p-1.5 rounded-full transition-all duration-300 shadow-lg cursor-pointer ${
+                      className={`absolute -translate-x-1/2 -translate-y-1/2 z-20 w-9 h-9 flex items-center justify-center rounded-full transition-all duration-300 shadow-lg cursor-pointer ${
                         activeHotspotId === hs.id
                           ? 'bg-purple-500 ring-4 ring-purple-400/50 scale-125'
                           : hs.status === 'critical'
@@ -1105,7 +1118,7 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
                           : 'bg-emerald-500 hover:scale-110'
                       }`}
                     >
-                      <span className="w-2.5 h-2.5 rounded-full bg-white block" />
+                      <span className="w-3 h-3 rounded-full bg-white block" />
                     </button>
                   ))}
                 </SopInteractiveImageCanvas>
@@ -1482,7 +1495,7 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
         </div>
 
         {/* ─── 3. BOTTOM FOOTER & NAVIGATION ─── */}
-        <div className="pt-3 border-t border-zinc-800 space-y-2">
+        <div className="pt-3 border-t border-zinc-800 space-y-2 shrink-0">
           
           {/* AI Helper Trigger Bar */}
           <div className="flex items-center justify-between text-xs">
@@ -1493,7 +1506,7 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
               <Bot className="w-3.5 h-3.5" />
               <span>{showAiExplainer ? 'Tutup Tanya Gappy' : 'Tanya Gappy tentang SOP ini'}</span>
             </button>
-            <span className="text-[10px] text-zinc-500">
+            <span className="hidden sm:inline text-[10px] text-zinc-500">
               Navigasi: Tombol panah keyboard <kbd className="px-1 py-0.5 bg-zinc-800 rounded text-[9px]">←</kbd> <kbd className="px-1 py-0.5 bg-zinc-800 rounded text-[9px]">→</kbd>
             </span>
           </div>
@@ -1533,12 +1546,12 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
           )}
 
           {/* Prev / Next & Complete Buttons */}
-          <div className="flex items-center justify-between gap-3 pt-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             {/* Prev Button */}
             <button
               onClick={handlePrev}
               disabled={currentSlideIndex === 0}
-              className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 disabled:pointer-events-none text-zinc-300 font-semibold rounded-xl text-xs transition flex items-center gap-1.5"
+              className="px-4 py-2 min-h-[42px] bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 disabled:pointer-events-none text-zinc-300 font-semibold rounded-xl text-xs transition flex items-center gap-1.5"
             >
               <ChevronLeft className="w-4 h-4" />
               <span>Sebelumnya</span>
@@ -1553,7 +1566,7 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
                   isSlideAdvanceBlocked ||
                   isCompleting
                 }
-                className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:pointer-events-none text-white font-bold rounded-xl text-xs transition shadow-lg shadow-emerald-900/40 flex items-center gap-1.5"
+                className="px-5 py-2.5 min-h-[42px] bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:pointer-events-none text-white font-bold rounded-xl text-xs transition shadow-lg shadow-emerald-900/40 flex items-center gap-1.5"
               >
                 {isSlideAdvanceBlocked ? <Lock className="w-3.5 h-3.5" /> : <Award className="w-4 h-4" />}
                 <span>
@@ -1570,7 +1583,7 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
               <button
                 onClick={handleNext}
                 disabled={speedrunTimer > 0 || isSlideAdvanceBlocked}
-                className={`px-5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
+                className={`px-5 py-2 min-h-[42px] rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
                   speedrunTimer > 0 || isSlideAdvanceBlocked
                     ? 'bg-zinc-800 text-zinc-400 cursor-not-allowed'
                     : 'bg-purple-600 hover:bg-purple-500 text-white shadow-lg shadow-purple-900/40'

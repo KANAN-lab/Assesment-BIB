@@ -4,7 +4,8 @@
  * Reusable di seluruh modul aplikasi.
  */
 
-import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronDown, Search, X, Check, RotateCcw } from 'lucide-react';
 
 export interface SelectOption {
@@ -114,9 +115,52 @@ const SearchableSelect: React.FC<SearchableSelectProps> = ({
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [focusedIdx, setFocusedIdx] = useState(-1);
+  const [dropdownPos, setDropdownPos] = useState<{
+    top?: number;
+    bottom?: number;
+    left: number;
+    width: number;
+    maxListHeight: number;
+  } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+
+  const updateDropdownPosition = useCallback(() => {
+    if (!triggerRef.current || typeof window === 'undefined') return;
+    const rect = triggerRef.current.getBoundingClientRect();
+    const viewportHeight = window.innerHeight;
+    const viewportWidth = window.innerWidth;
+    const gap = 6;
+    const margin = 8;
+
+    const spaceBelow = viewportHeight - rect.bottom - margin;
+    const spaceAbove = rect.top - margin;
+    const flipUp = spaceBelow < 220 && spaceAbove > spaceBelow;
+
+    const availableSpace = (flipUp ? spaceAbove : spaceBelow) - gap;
+    const maxListHeight = Math.max(120, Math.min(240, availableSpace - 64));
+    const width = Math.min(rect.width, viewportWidth - margin * 2);
+    const left = Math.max(margin, Math.min(rect.left, viewportWidth - width - margin));
+
+    if (flipUp) {
+      setDropdownPos({
+        bottom: viewportHeight - rect.top + gap,
+        left,
+        width,
+        maxListHeight,
+      });
+    } else {
+      setDropdownPos({
+        top: rect.bottom + gap,
+        left,
+        width,
+        maxListHeight,
+      });
+    }
+  }, []);
 
   // 1. Sort options secara ascending (A-Z)
   const sortedOptions = useMemo(() => {
@@ -133,24 +177,52 @@ const SearchableSelect: React.FC<SearchableSelectProps> = ({
     return sortedOptions.find((o) => o.value === value) ?? null;
   }, [sortedOptions, value]);
 
-  // Close dropdown on outside click
+  // Position fixed portal dropdown & keep synced on scroll/resize
+  useLayoutEffect(() => {
+    if (!isOpen) {
+      setDropdownPos(null);
+      return;
+    }
+    updateDropdownPosition();
+    window.addEventListener('scroll', updateDropdownPosition, true);
+    window.addEventListener('resize', updateDropdownPosition);
+    window.visualViewport?.addEventListener('resize', updateDropdownPosition);
+    return () => {
+      window.removeEventListener('scroll', updateDropdownPosition, true);
+      window.removeEventListener('resize', updateDropdownPosition);
+      window.visualViewport?.removeEventListener('resize', updateDropdownPosition);
+    };
+  }, [isOpen, updateDropdownPosition]);
+
+  // Close dropdown on outside pointerdown (allow clicks inside portaled dropdown)
   useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+    if (!isOpen) return;
+    const handler = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (
+        !containerRef.current?.contains(target) &&
+        !dropdownRef.current?.contains(target)
+      ) {
         setIsOpen(false);
         setQuery('');
         setFocusedIdx(-1);
       }
     };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, []);
+    document.addEventListener('pointerdown', handler);
+    return () => document.removeEventListener('pointerdown', handler);
+  }, [isOpen]);
 
-  // Focus search input when open
+  // Focus search input when open (skip forced auto-focus on touch devices)
   useEffect(() => {
     if (isOpen) {
-      setTimeout(() => searchRef.current?.focus(), 50);
       setFocusedIdx(-1);
+      const isCoarsePointer =
+        typeof window !== 'undefined' &&
+        Boolean(window.matchMedia?.('(pointer: coarse)').matches);
+      if (!isCoarsePointer) {
+        const timer = window.setTimeout(() => searchRef.current?.focus(), 50);
+        return () => window.clearTimeout(timer);
+      }
     }
   }, [isOpen]);
 
@@ -236,6 +308,7 @@ const SearchableSelect: React.FC<SearchableSelectProps> = ({
     >
       {/* Trigger Button */}
       <button
+        ref={triggerRef}
         type="button"
         id={id}
         aria-haspopup="listbox"
@@ -275,11 +348,12 @@ const SearchableSelect: React.FC<SearchableSelectProps> = ({
             <span
               role="button"
               title="Reset pilihan"
+              aria-label="Reset pilihan"
               tabIndex={-1}
               onClick={handleClear}
-              className="p-1 rounded-md hover:bg-zinc-800 text-zinc-500 hover:text-zinc-300 transition-colors"
+              className="inline-flex items-center justify-center w-8 h-8 -my-1.5 rounded-md hover:bg-zinc-800 text-zinc-500 hover:text-zinc-300 transition-colors"
             >
-              <X size={12} />
+              <X size={14} />
             </span>
           )}
           <ChevronDown
@@ -289,9 +363,19 @@ const SearchableSelect: React.FC<SearchableSelectProps> = ({
         </span>
       </button>
 
-      {/* Dropdown Panel */}
-      {isOpen && (
-        <div className="absolute z-[99999] mt-1.5 w-full bg-zinc-950 border border-zinc-800 rounded-xl shadow-2xl overflow-hidden backdrop-blur-sm animate-in fade-in zoom-in-95 duration-100">
+      {/* Dropdown Panel (Portal to document.body to avoid modal overflow-hidden clipping) */}
+      {isOpen && dropdownPos && typeof document !== 'undefined' && createPortal(
+        <div
+          ref={dropdownRef}
+          style={{
+            position: 'fixed',
+            top: dropdownPos.top,
+            bottom: dropdownPos.bottom,
+            left: dropdownPos.left,
+            width: dropdownPos.width,
+          }}
+          className="z-[100000] bg-zinc-950 border border-zinc-800 rounded-xl shadow-2xl overflow-hidden backdrop-blur-sm animate-in fade-in zoom-in-95 duration-100"
+        >
           {/* Search Header */}
           <div className="flex items-center gap-2 px-3 py-2 border-b border-zinc-800 bg-zinc-900/95">
             <Search size={13} className="text-zinc-400 shrink-0" />
@@ -304,16 +388,17 @@ const SearchableSelect: React.FC<SearchableSelectProps> = ({
                 setFocusedIdx(-1);
               }}
               placeholder={searchPlaceholder}
-              className="flex-1 bg-transparent text-xs text-white placeholder-zinc-500 focus:outline-none"
+              className="flex-1 min-w-0 bg-transparent text-xs text-white placeholder-zinc-500 focus:outline-none"
             />
             {query && (
               <button
                 type="button"
                 onClick={() => setQuery('')}
-                className="text-zinc-500 hover:text-zinc-200 p-0.5 rounded transition"
+                className="inline-flex items-center justify-center w-8 h-8 -my-1 text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800 rounded-md transition shrink-0"
                 title="Hapus pencarian"
+                aria-label="Hapus pencarian"
               >
-                <X size={12} />
+                <X size={14} />
               </button>
             )}
             {showMatchCounter && (
@@ -327,7 +412,8 @@ const SearchableSelect: React.FC<SearchableSelectProps> = ({
           <ul
             ref={listRef}
             role="listbox"
-            className="max-h-60 overflow-y-auto py-1 custom-scrollbar divide-y divide-zinc-900/50"
+            style={{ maxHeight: `${dropdownPos.maxListHeight}px` }}
+            className="overflow-y-auto overscroll-contain py-1 custom-scrollbar divide-y divide-zinc-900/50"
           >
             {filtered.length === 0 ? (
               <li className="px-4 py-6 text-center text-xs text-zinc-400 space-y-2">
@@ -402,7 +488,8 @@ const SearchableSelect: React.FC<SearchableSelectProps> = ({
               <span className="text-[9px] text-zinc-600">Tekan Enter untuk memilih</span>
             </div>
           )}
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

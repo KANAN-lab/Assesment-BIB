@@ -600,8 +600,8 @@ export function WorkerHistoryCenterModal({
           </span>
         </div>
 
-        {/* Tab Navigation with Chevron Nav Assist, Gradient Fade & Smooth Scroll */}
-        <div className="relative bg-zinc-900/95 border-b border-zinc-800 flex items-center shrink-0">
+        {/* Tab Navigation with Chevron Nav Assist, Gradient Fade & Smooth Scroll (Desktop/Tablet >= sm) */}
+        <div className="hidden sm:flex relative bg-zinc-900/95 border-b border-zinc-800 items-center shrink-0">
           <button
             type="button"
             onClick={() => scrollTabs('left')}
@@ -1317,9 +1317,9 @@ export function WorkerHistoryCenterModal({
                                 <span className="text-lg">{catMeta?.icon || '⚠️'}</span>
                                 <h4 className="font-bold text-sm text-white">{levelMeta?.label || 'Sanksi K3'}</h4>
                               </div>
-                              <div className="flex items-center gap-2 mt-1 text-[11px] text-zinc-400 font-mono">
+                              <div className="flex flex-wrap items-center gap-2 mt-1 text-[11px] text-zinc-400 font-mono">
                                 <span className="text-zinc-500">No. SK:</span>
-                                <span className="font-bold text-zinc-200">{action.documentRefNumber}</span>
+                                <span className="font-bold text-zinc-200 break-all">{action.documentRefNumber}</span>
                                 <span>·</span>
                                 <span className="text-zinc-500">Diterbitkan:</span>
                                 <span className="text-zinc-300">{action.incidentDate}</span>
@@ -1401,7 +1401,7 @@ export function WorkerHistoryCenterModal({
                           )}
 
                           {/* Footer Actions */}
-                          <div className="flex items-center justify-between pt-2 border-t border-zinc-800/80">
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-800/80">
                             <span className="text-[10px] text-zinc-500">
                               Diterbitkan oleh: <strong className="text-zinc-400">{action.issuedBy}</strong>
                             </span>

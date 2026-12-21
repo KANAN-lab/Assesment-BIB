@@ -157,13 +157,13 @@ export function CustomDataTable<T extends Record<string, any>>({
       
       {/* DataTable Top Controls Bar */}
       {(!hideSearch || filterSlot || actionsSlot || !hideExport) && (
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-zinc-950/80 p-3 rounded-xl border border-zinc-800/80">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 bg-zinc-950/80 p-3 rounded-xl border border-zinc-800/80 min-w-0">
           
           {/* Left Area: Search Input + Filters */}
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 flex-1 min-w-0">
             {!hideSearch && (
-              <div className="relative flex-1 min-w-[180px]">
-                <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-2.5 pointer-events-none" />
+              <div className="relative flex-1 min-w-0 w-full sm:min-w-[180px]">
+                <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   value={search}
@@ -172,19 +172,19 @@ export function CustomDataTable<T extends Record<string, any>>({
                     setCurrentPage(1);
                   }}
                   placeholder={searchPlaceholder}
-                  className="w-full bg-zinc-900 border border-zinc-800 rounded-xl pl-9 pr-3 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500 transition"
+                  className="w-full min-h-[36px] bg-zinc-900 border border-zinc-800 rounded-xl pl-9 pr-3 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500 transition"
                 />
               </div>
             )}
             {filterSlot && (
-              <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+              <div className="flex items-center gap-2 flex-wrap min-w-0 w-full sm:w-auto max-w-full">
                 {filterSlot}
               </div>
             )}
           </div>
 
           {/* Right Area: Page Size, Extra Actions, & CSV Export */}
-          <div className="flex items-center gap-2 justify-between sm:justify-end shrink-0 flex-wrap">
+          <div className="flex items-center gap-2 justify-between sm:justify-end flex-wrap min-w-0 max-w-full lg:shrink-0">
             <div className="flex items-center gap-1.5 text-xs text-zinc-400">
               <span className="text-[11px] font-medium hidden sm:inline">Tampilkan:</span>
               <select
@@ -193,7 +193,7 @@ export function CustomDataTable<T extends Record<string, any>>({
                   setPageSize(Number(e.target.value));
                   setCurrentPage(1);
                 }}
-                className="bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500 font-semibold"
+                className="min-h-[36px] bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500 font-semibold"
               >
                 {pageSizeOptions.map((size) => (
                   <option key={size} value={size}>
@@ -209,7 +209,7 @@ export function CustomDataTable<T extends Record<string, any>>({
               <button
                 type="button"
                 onClick={handleExportCSV}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-bold border border-zinc-700 transition shadow-sm"
+                className="min-h-[36px] flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-bold border border-zinc-700 transition shadow-sm"
                 title="Ekspor Data ke CSV"
               >
                 <Download className="w-3.5 h-3.5 text-emerald-400" />
@@ -318,10 +318,10 @@ export function CustomDataTable<T extends Record<string, any>>({
       </div>
 
       {/* DataTable Bottom Pagination Bar */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-zinc-950/80 p-3 rounded-xl border border-zinc-800/80 text-xs text-zinc-400">
+      <div className="flex flex-col sm:flex-row flex-wrap items-center justify-between gap-2.5 bg-zinc-950/80 p-3 rounded-xl border border-zinc-800/80 text-xs text-zinc-400">
         
         {/* Entry Counter Status */}
-        <div>
+        <div className="text-center sm:text-left">
           Menampilkan <span className="font-bold text-white">{sortedData.length ? startIndex : 0}</span> -{' '}
           <span className="font-bold text-white">{endIndex}</span> dari{' '}
           <span className="font-bold text-emerald-400">{sortedData.length}</span> data
@@ -331,13 +331,14 @@ export function CustomDataTable<T extends Record<string, any>>({
         </div>
 
         {/* Page Buttons */}
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center justify-center gap-2">
           {/* First Page Button */}
           {totalPages > 5 && (
             <button
+              type="button"
               onClick={() => setCurrentPage(1)}
               disabled={currentPage === 1}
-              className="w-7 h-7 flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-white hover:bg-zinc-800 disabled:opacity-30 disabled:cursor-not-allowed transition"
+              className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-white hover:bg-zinc-800 disabled:opacity-30 disabled:cursor-not-allowed transition"
               title="Halaman Pertama"
             >
               <ChevronsLeft className="w-3.5 h-3.5" />
@@ -346,9 +347,10 @@ export function CustomDataTable<T extends Record<string, any>>({
 
           {/* Previous Page Button */}
           <button
+            type="button"
             onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
             disabled={currentPage === 1}
-            className="w-7 h-7 flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-white hover:bg-zinc-800 disabled:opacity-30 disabled:cursor-not-allowed transition"
+            className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-white hover:bg-zinc-800 disabled:opacity-30 disabled:cursor-not-allowed transition"
             title="Halaman Sebelumnya"
           >
             <ChevronLeft className="w-4 h-4" />
@@ -375,9 +377,10 @@ export function CustomDataTable<T extends Record<string, any>>({
 
               return (
                 <button
+                  type="button"
                   key={`page-${pageNum}`}
                   onClick={() => setCurrentPage(pageNum)}
-                  className={`w-7 h-7 flex items-center justify-center rounded-lg text-xs font-bold transition ${
+                  className={`min-w-[36px] min-h-[36px] px-2 flex items-center justify-center rounded-lg text-xs font-bold transition ${
                     isActive
                       ? 'bg-emerald-600 text-white border border-emerald-500 shadow-md shadow-emerald-950/40'
                       : 'bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white hover:bg-zinc-800'
@@ -391,9 +394,10 @@ export function CustomDataTable<T extends Record<string, any>>({
 
           {/* Next Page Button */}
           <button
+            type="button"
             onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
             disabled={currentPage === totalPages || totalPages === 0}
-            className="w-7 h-7 flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-white hover:bg-zinc-800 disabled:opacity-30 disabled:cursor-not-allowed transition"
+            className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-white hover:bg-zinc-800 disabled:opacity-30 disabled:cursor-not-allowed transition"
             title="Halaman Berikutnya"
           >
             <ChevronRight className="w-4 h-4" />
@@ -402,9 +406,10 @@ export function CustomDataTable<T extends Record<string, any>>({
           {/* Last Page Button */}
           {totalPages > 5 && (
             <button
+              type="button"
               onClick={() => setCurrentPage(totalPages)}
               disabled={currentPage === totalPages || totalPages === 0}
-              className="w-7 h-7 flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-white hover:bg-zinc-800 disabled:opacity-30 disabled:cursor-not-allowed transition"
+              className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-white hover:bg-zinc-800 disabled:opacity-30 disabled:cursor-not-allowed transition"
               title="Halaman Terakhir"
             >
               <ChevronsRight className="w-3.5 h-3.5" />

@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import SearchableSelect, { SelectOption } from './ui/SearchableSelect';
 import { createPortal } from 'react-dom';
 import { RewardItem, RewardHistory, TierType } from '../types/assessment';
@@ -109,6 +109,16 @@ export const RewardMarketplace: React.FC<RewardMarketplaceProps> = ({
   const [formSubmitting, setFormSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [resettingQuota, setResettingQuota] = useState(false);
+
+  const hasOpenModal = Boolean(selectedReward || showAddEditModal || (showRestockModal && restockItem));
+  useEffect(() => {
+    if (!hasOpenModal) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [hasOpenModal]);
 
   const handleResetQuota = async () => {
     const isConfirmed = await SwalService.confirm({
@@ -534,81 +544,88 @@ export const RewardMarketplace: React.FC<RewardMarketplaceProps> = ({
                       : 'border-zinc-800 hover:border-zinc-700'
                   }`}
                 >
-                  {/* Top Badges */}
-                  <div className="flex items-center gap-1.5 absolute top-3 right-3">
-                    {item.minTier && (
-                      (() => {
-                        const tierDef = SystemConfigService.getTierByName(item.minTier);
-                        const isBaseline = !item.minTier || (tierDef ? tierDef.level === 1 : item.minTier === 'Novice Operational');
-                        if (isBaseline) return null;
-                        return (
-                          <div
-                            className="text-[9px] font-bold px-2 py-0.5 rounded flex items-center gap-1 border"
-                            style={{
-                              color: isTierOk ? tierDef?.badgeColor || '#a855f7' : '#71717a',
-                              backgroundColor: isTierOk ? tierDef?.badgeBg || 'rgba(168, 85, 247, 0.1)' : '#18181b',
-                              borderColor: isTierOk ? tierDef?.badgeBorder || 'rgba(168, 85, 247, 0.3)' : '#27272a',
-                            }}
-                            title={`Syarat Tier Minimal: ${item.minTier}`}
-                          >
-                            <Lock className="w-2.5 h-2.5" />
-                            <span>{tierDef?.icon || ''} {item.minTier.split(' ')[0]}</span>
-                          </div>
-                        );
-                      })()
-                    )}
-
-                    {item.badgeTag && (
-                      <div className="bg-amber-500 text-zinc-950 text-[9px] font-black px-2 py-0.5 rounded uppercase tracking-wider">
-                        {item.badgeTag}
-                      </div>
-                    )}
-                  </div>
-
                   <div>
-                    <div className="flex items-start justify-between mb-2.5">
-                      <div className="w-9 h-9 rounded-lg bg-zinc-800 border border-zinc-700 flex items-center justify-center">
+                    <div className="flex items-start justify-between gap-2 mb-2.5">
+                      <div className="w-9 h-9 rounded-lg bg-zinc-800 border border-zinc-700 flex items-center justify-center shrink-0">
                         {getCategoryIcon(item.iconName)}
                       </div>
 
-                      {/* Admin Quick Action Controls */}
-                      {isAdmin && (
-                        <div className="flex items-center gap-1 bg-zinc-900/90 border border-zinc-700 rounded-lg p-1 mr-12">
-                          <button
-                            onClick={() => handleOpenRestockModal(item)}
-                            title="Isi Stok Reward"
-                            className="p-1 text-emerald-400 hover:bg-emerald-500/20 rounded transition"
-                          >
-                            <PackagePlus className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            onClick={() => handleOpenEditModal(item)}
-                            title="Edit Reward"
-                            className="p-1 text-amber-400 hover:bg-amber-500/20 rounded transition"
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
-                          {onDeleteReward && (
+                      <div className="flex flex-col items-end gap-1.5 min-w-0">
+                        {/* Top Badges */}
+                        {(() => {
+                          const tierDef = item.minTier ? SystemConfigService.getTierByName(item.minTier) : undefined;
+                          const showTierBadge = Boolean(
+                            item.minTier && !(tierDef ? tierDef.level === 1 : item.minTier === 'Novice Operational')
+                          );
+                          if (!showTierBadge && !item.badgeTag) return null;
+                          return (
+                            <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                              {showTierBadge && item.minTier && (
+                                <div
+                                  className="text-[9px] font-bold px-2 py-0.5 rounded flex items-center gap-1 border"
+                                  style={{
+                                    color: isTierOk ? tierDef?.badgeColor || '#a855f7' : '#71717a',
+                                    backgroundColor: isTierOk ? tierDef?.badgeBg || 'rgba(168, 85, 247, 0.1)' : '#18181b',
+                                    borderColor: isTierOk ? tierDef?.badgeBorder || 'rgba(168, 85, 247, 0.3)' : '#27272a',
+                                  }}
+                                  title={`Syarat Tier Minimal: ${item.minTier}`}
+                                >
+                                  <Lock className="w-2.5 h-2.5" />
+                                  <span>{tierDef?.icon || ''} {item.minTier.split(' ')[0]}</span>
+                                </div>
+                              )}
+
+                              {item.badgeTag && (
+                                <div className="bg-amber-500 text-zinc-950 text-[9px] font-black px-2 py-0.5 rounded uppercase tracking-wider">
+                                  {item.badgeTag}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
+
+                        {/* Admin Quick Action Controls */}
+                        {isAdmin && (
+                          <div className="flex items-center gap-1 bg-zinc-900/90 border border-zinc-700 rounded-lg p-1 shrink-0">
                             <button
-                              onClick={async () => {
-                                const isConfirmed = await SwalService.confirm({
-                                  title: `Hapus Item "${item.title}"?`,
-                                  text: 'Apakah Anda yakin ingin menghapus item reward ini dari marketplace?',
-                                  confirmButtonText: 'Ya, Hapus',
-                                  isDestructive: true,
-                                });
-                                if (isConfirmed) {
-                                  onDeleteReward(item.id);
-                                }
-                              }}
-                              title="Hapus Reward"
-                              className="p-1 text-rose-400 hover:bg-rose-500/20 rounded transition"
+                              onClick={() => handleOpenRestockModal(item)}
+                              title="Isi Stok Reward"
+                              aria-label="Isi Stok Reward"
+                              className="min-w-[32px] min-h-[32px] flex items-center justify-center p-1.5 text-emerald-400 hover:bg-emerald-500/20 rounded transition"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <PackagePlus className="w-3.5 h-3.5" />
                             </button>
-                          )}
-                        </div>
-                      )}
+                            <button
+                              onClick={() => handleOpenEditModal(item)}
+                              title="Edit Reward"
+                              aria-label="Edit Reward"
+                              className="min-w-[32px] min-h-[32px] flex items-center justify-center p-1.5 text-amber-400 hover:bg-amber-500/20 rounded transition"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                            {onDeleteReward && (
+                              <button
+                                onClick={async () => {
+                                  const isConfirmed = await SwalService.confirm({
+                                    title: `Hapus Item "${item.title}"?`,
+                                    text: 'Apakah Anda yakin ingin menghapus item reward ini dari marketplace?',
+                                    confirmButtonText: 'Ya, Hapus',
+                                    isDestructive: true,
+                                  });
+                                  if (isConfirmed) {
+                                    onDeleteReward(item.id);
+                                  }
+                                }}
+                                title="Hapus Reward"
+                                aria-label="Hapus Reward"
+                                className="min-w-[32px] min-h-[32px] flex items-center justify-center p-1.5 text-rose-400 hover:bg-rose-500/20 rounded transition"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
                     </div>
 
                     <h4 className="font-bold text-white text-xs mb-1 leading-snug">{item.title}</h4>
@@ -879,7 +896,7 @@ export const RewardMarketplace: React.FC<RewardMarketplaceProps> = ({
           className="fixed inset-0 z-[9999] overflow-y-auto bg-black/90 backdrop-blur-xl p-4 sm:p-6 flex items-center justify-center min-h-screen animate-fade-in"
         >
           <div
-            className="relative w-full max-w-md max-h-[85vh] m-auto card-elevated p-6 text-center overflow-y-auto custom-scrollbar"
+            className="relative w-full max-w-md max-h-[92dvh] m-auto card-elevated p-5 sm:p-6 text-center overflow-y-auto overscroll-contain custom-scrollbar"
           >
             {!claimedCode ? (
               <>
@@ -1093,7 +1110,7 @@ export const RewardMarketplace: React.FC<RewardMarketplaceProps> = ({
           className="fixed inset-0 z-[9999] overflow-y-auto bg-black/90 backdrop-blur-xl p-4 sm:p-6 flex items-center justify-center min-h-screen animate-fade-in"
         >
           <div
-            className="relative w-full max-w-lg max-h-[85vh] m-auto card-elevated p-6 overflow-y-auto custom-scrollbar"
+            className="relative w-full max-w-lg max-h-[92dvh] m-auto card-elevated p-5 sm:p-6 overflow-y-auto overscroll-contain custom-scrollbar"
           >
             <button
               onClick={() => setShowAddEditModal(false)}
@@ -1129,7 +1146,7 @@ export const RewardMarketplace: React.FC<RewardMarketplaceProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs text-zinc-400 mb-1">Kategori *</label>
                   <SearchableSelect
@@ -1157,7 +1174,7 @@ export const RewardMarketplace: React.FC<RewardMarketplaceProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs text-zinc-400 mb-1">Syarat Minimal Tier</label>
                   <SearchableSelect
@@ -1186,7 +1203,7 @@ export const RewardMarketplace: React.FC<RewardMarketplaceProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs text-zinc-400 mb-1">Stok Awal Saat Ini *</label>
                   <input
@@ -1212,7 +1229,7 @@ export const RewardMarketplace: React.FC<RewardMarketplaceProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs text-zinc-400 mb-1">Ikon Tampilan</label>
                   <SearchableSelect
@@ -1284,7 +1301,7 @@ export const RewardMarketplace: React.FC<RewardMarketplaceProps> = ({
           className="fixed inset-0 z-[9999] overflow-y-auto bg-black/90 backdrop-blur-xl p-4 sm:p-6 flex items-center justify-center min-h-screen animate-fade-in"
         >
           <div
-            className="relative w-full max-w-sm max-h-[85vh] m-auto card-elevated p-6 overflow-y-auto custom-scrollbar"
+            className="relative w-full max-w-sm max-h-[92dvh] m-auto card-elevated p-5 sm:p-6 overflow-y-auto overscroll-contain custom-scrollbar"
           >
             <button
               onClick={() => setShowRestockModal(false)}

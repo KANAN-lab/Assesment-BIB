@@ -16,7 +16,28 @@
   --brand-ring:  rgba(16, 185, 129, 0.25);
   --text-primary: #fafafa;
   --text-secondary: #a1a1aa; /* zinc-400 */
-  --text-muted:  #71717a;   /* zinc-500 */
+  --text-muted:  #a1a1aa;   /* zinc-400 — high contrast for bright warehouse screens */
+}
+
+/* ─── Mobile / PDA Touch & Input Ergonomics ────────────────── */
+@layer base {
+  button,
+  a,
+  [role="button"],
+  input,
+  select,
+  textarea {
+    touch-action: manipulation;
+  }
+}
+
+/* Prevent iOS/Android auto-zoom on focus for small inputs */
+@media (max-width: 640px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
 }
 
 /* ─── Card surface ─────────────────────────────────────────── */
@@ -52,6 +73,9 @@
   }
 
   /* ─── Custom scrollbar ────────────────────────────────────── */
+  .custom-scrollbar {
+    overscroll-behavior-y: contain;
+  }
   .custom-scrollbar::-webkit-scrollbar { width: 4px; }
   .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
   .custom-scrollbar::-webkit-scrollbar-thumb {

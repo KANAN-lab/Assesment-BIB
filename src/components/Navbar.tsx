@@ -107,15 +107,15 @@ export const Navbar: React.FC<NavbarProps> = ({
     return PermissionService.canAccessView(userSystemRole, modeKey);
   };
 
-  // Close dropdown on outside click
+  // Close dropdown on outside pointerdown
   useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
+    const handleClickOutside = (e: PointerEvent) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
         setDropdownOpen(false);
       }
     };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('pointerdown', handleClickOutside);
+    return () => document.removeEventListener('pointerdown', handleClickOutside);
   }, []);
 
   const activeMode = ROLE_MODES.find((m) => m.key === activeView) || ROLE_MODES[0];
@@ -123,11 +123,11 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <header className="sticky top-0 z-40 bg-zinc-950/95 backdrop-blur-sm border-b border-zinc-800">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-14 gap-4">
+      <div className="max-w-7xl mx-auto px-2.5 sm:px-4 lg:px-8">
+        <div className="flex items-center justify-between h-14 gap-1 sm:gap-2">
 
           {/* Logo & Dynamic Mode Subtitle */}
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <img
               src="https://raw.githubusercontent.com/KANAN-lab/WFG-DAM/refs/heads/main/DAM%20LOGO.ico"
               alt="Gappy Assessment Logo"
@@ -142,8 +142,8 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
 
           {/* Right: Network Status (Mobile) + Help Guide + Notification Bell + Demo Role Mode Switcher + Profile */}
-          <div className="flex items-center gap-2">
-            <div className="sm:hidden">
+          <div className="flex items-center gap-1 sm:gap-2 min-w-0">
+            <div className="sm:hidden shrink-0">
               <NetworkStatusBadge />
             </div>
 
@@ -151,7 +151,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             {onOpenOnboarding && (
               <button
                 onClick={onOpenOnboarding}
-                className="flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 hover:border-zinc-700 rounded-xl text-zinc-400 hover:text-emerald-400 transition shadow-sm"
+                className="flex items-center justify-center min-w-[36px] min-h-[36px] w-9 h-9 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 hover:border-zinc-700 rounded-xl text-zinc-400 hover:text-emerald-400 transition shadow-sm shrink-0"
                 title="Panduan Penggunaan Aplikasi (Tour & Guide)"
                 aria-label="Panduan Aplikasi"
               >
@@ -167,22 +167,22 @@ export const Navbar: React.FC<NavbarProps> = ({
             />
 
             {/* Demo Role Switcher Dropdown */}
-            <div className="relative" ref={dropdownRef}>
+            <div className="relative min-w-0" ref={dropdownRef}>
               <button
                 onClick={() => setDropdownOpen(!dropdownOpen)}
-                className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 hover:border-zinc-700 text-xs font-semibold text-zinc-200 transition"
+                className="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-1.5 min-h-[36px] max-w-[110px] sm:max-w-none rounded-xl bg-zinc-900 border border-zinc-800 hover:border-zinc-700 text-xs font-semibold text-zinc-200 transition"
               >
-                <span className="text-zinc-500 hidden md:inline">Akses:</span>
-                <ActiveIcon className="w-3.5 h-3.5 text-emerald-400" />
-                <span className="font-bold text-white">{(activeMode as any).shortLabel || activeMode.label.split(' ')[0]}</span>
+                <span className="text-zinc-500 hidden md:inline shrink-0">Akses:</span>
+                <ActiveIcon className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span className="font-bold text-white max-w-[110px] sm:max-w-none truncate">{(activeMode as any).shortLabel || activeMode.label.split(' ')[0]}</span>
                 {userSystemRole !== 'worker' && (
-                  <ChevronDown className={`w-3.5 h-3.5 text-zinc-400 transition-transform ${dropdownOpen ? 'rotate-180' : ''}`} />
+                  <ChevronDown className={`w-3.5 h-3.5 text-zinc-400 shrink-0 transition-transform ${dropdownOpen ? 'rotate-180' : ''}`} />
                 )}
               </button>
 
               {/* Dropdown Menu */}
               {dropdownOpen && (
-                <div className="absolute right-0 mt-2 w-64 bg-zinc-900 border border-zinc-800 rounded-2xl shadow-2xl p-2 z-50 animate-fade-in">
+                <div className="absolute right-0 mt-2 w-64 max-w-[calc(100vw-1.25rem)] max-h-[70dvh] overflow-y-auto overscroll-contain bg-zinc-900 border border-zinc-800 rounded-2xl shadow-2xl p-2 z-50 animate-fade-in">
                   <div className="px-3 py-1.5 text-[10px] font-bold text-zinc-500 uppercase tracking-wider border-b border-zinc-800/80 mb-1 flex items-center justify-between">
                     <span>Menu Peran Otorisasi</span>
                     <span className="text-emerald-400 font-mono">{userSystemRole.toUpperCase()}</span>
@@ -231,8 +231,8 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
 
             {/* Profile Avatar & Edit trigger */}
-            <div className="flex items-center gap-2 border-l border-zinc-800 pl-2">
-              <div className="relative group cursor-pointer" onClick={onOpenProfilePicModal} title="Klik untuk ganti foto profil">
+            <div className="flex items-center gap-1 sm:gap-2 sm:border-l sm:border-zinc-800 sm:pl-2 shrink-0">
+              <div className="relative group cursor-pointer shrink-0" onClick={onOpenProfilePicModal} title="Klik untuk ganti foto profil">
                 <WorkerAvatar
                   src={currentWorker.avatar}
                   name={currentWorker.name}
@@ -255,7 +255,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <button
                   onClick={onLogout}
                   title="Keluar Sesi"
-                  className="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-500 hover:text-rose-400 transition"
+                  aria-label="Keluar Sesi"
+                  className="flex items-center justify-center min-w-[36px] min-h-[36px] p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-500 hover:text-rose-400 transition shrink-0"
                 >
                   <LogOut className="w-4 h-4" />
                 </button>
