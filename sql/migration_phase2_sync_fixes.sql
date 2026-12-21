@@ -24,8 +24,8 @@ ALTER TABLE public.redemption_history
   ADD CONSTRAINT redemption_history_status_check
   CHECK (status IN ('pending', 'processing', 'ready_for_pickup', 'completed', 'cancelled'));
 
--- 2. Perluas CHECK constraint activity_log.action agar menerima 'reward_redeemed'
---    dan 'training_assigned' tanpa error constraint 23514
+-- 2. Ganti CHECK constraint statis activity_log.action agar tidak menolak nilai
+--    historis existing maupun aksi baru ('reward_redeemed', 'incident_verified', 'training_assigned', dll.)
 DO $$
 DECLARE
   v_con TEXT;
@@ -43,17 +43,7 @@ END $$;
 
 ALTER TABLE public.activity_log
   ADD CONSTRAINT activity_log_action_check
-  CHECK (action IN (
-    'login', 'login_failed', 'logout', 'quiz_completed', 'checklist_done',
-    'audit_submitted', 'competency_audit_backdate', 'reward_claimed', 'reward_redeemed',
-    'reward_cancelled', 'incident_reported', 'incident_verified', 'sop_completed',
-    'training_assigned', 'kaizen_submitted', 'kaizen_approved', 'kudo_sent',
-    'sio_registered', 'sio_renewed', 'ppe_distributed', 'audit_5s_submitted',
-    'disciplinary_issued', 'handover_created', 'handover_acknowledged',
-    'role_mutated', 'worker_offboarded', 'points_adjusted', 'points_deducted',
-    'monthly_points_reset', 'notification_broadcast', 'system_config_updated',
-    'admin_action'
-  ));
+  CHECK (length(trim(action)) > 0 AND length(action) <= 100);
 
 -- 3. Pastikan tabel ppe_items tersedia dan dapat disinkronkan dari GA Console
 CREATE TABLE IF NOT EXISTS public.ppe_items (
