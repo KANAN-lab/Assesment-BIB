@@ -4,7 +4,6 @@
  */
 
 import { supabase } from './supabaseClient';
-import { redisCache } from './redisCacheService';
 import { SystemConfigService } from '../domain/SystemConfigService';
 
 export interface AtomicRedemptionResult {
@@ -52,9 +51,6 @@ export class AtomicTransactionManager {
       });
 
       if (!rpcError && rpcData) {
-        redisCache.invalidatePattern('worker:*');
-        redisCache.invalidatePattern('reward:*');
-
         const pointsSpent = Number(rpcData.points_spent || 0);
         const deductedOperational =
           rpcData.deducted_operational !== undefined && rpcData.deducted_operational !== null
@@ -222,10 +218,6 @@ export class AtomicTransactionManager {
     });
 
     if (logErr) throw logErr;
-
-    // Invalidate Cache
-    redisCache.invalidatePattern('worker:*');
-    redisCache.invalidatePattern('reward:*');
 
     if (typeof window !== 'undefined' && reward.points_required > 0) {
       window.dispatchEvent(

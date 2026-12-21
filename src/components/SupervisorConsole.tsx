@@ -94,8 +94,6 @@ export const SupervisorConsole: React.FC<SupervisorConsoleProps> = ({
   // Incidents tab state
   const [incidents, setIncidents] = useState<IncidentReport[]>([]);
   const [incidentsLoading, setIncidentsLoading] = useState(false);
-  const [incidentStatusFilter, setIncidentStatusFilter] = useState('all');
-  const [incidentSearch, setIncidentSearch] = useState('');
   const [updatingIncidentId, setUpdatingIncidentId] = useState<string | null>(null);
   const [validatingIncident, setValidatingIncident] = useState<IncidentReport | null>(null);
 
@@ -186,38 +184,6 @@ export const SupervisorConsole: React.FC<SupervisorConsoleProps> = ({
     const { ExecutivePDFReportGenerator } = await import('../lib/pdfReportService');
     ExecutivePDFReportGenerator.generateExecutiveReport(operationalWorkers, 'Supervisor Logistik');
   };
-
-  // Filtered incidents
-  const filteredIncidents = useMemo(() => {
-    return incidents.filter(inc => {
-      if (incidentStatusFilter !== 'all' && inc.status !== incidentStatusFilter) return false;
-      if (incidentSearch) {
-        const q = incidentSearch.toLowerCase();
-        return inc.location.toLowerCase().includes(q) || inc.description.toLowerCase().includes(q) || (inc.workerName ?? '').toLowerCase().includes(q);
-      }
-      return true;
-    });
-  }, [incidents, incidentStatusFilter, incidentSearch]);
-
-  const SEVERITY_META: Record<string, { label: string; cls: string }> = {
-    low:      { label: 'Rendah',  cls: 'bg-zinc-800 text-zinc-400 border-zinc-700' },
-    medium:   { label: 'Sedang',  cls: 'bg-amber-500/10 text-amber-400 border-amber-500/20' },
-    high:     { label: 'Tinggi',  cls: 'bg-orange-500/10 text-orange-400 border-orange-500/20' },
-    critical: { label: 'Kritis',  cls: 'bg-rose-500/10 text-rose-400 border-rose-500/20' },
-  };
-
-  const STATUS_META: Record<string, { label: string; next: IncidentReport['status'] | null; cls: string }> = {
-    open:          { label: 'Terbuka',    next: 'investigating', cls: 'bg-amber-500/10 text-amber-400 border-amber-500/20' },
-    investigating: { label: 'Investigasi', next: 'resolved',    cls: 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20' },
-    resolved:      { label: 'Resolved',   next: 'closed',      cls: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' },
-    closed:        { label: 'Ditutup',    next: null,           cls: 'bg-zinc-700/50 text-zinc-400 border-zinc-700' },
-  };
-
-  const TYPE_LABELS: Record<string, string> = {
-    near_miss: 'Near-Miss', injury: 'Cedera', property_damage: 'Kerusakan Properti',
-    unsafe_condition: 'Kondisi Tidak Aman', other: 'Lainnya',
-  };
-
 
   const activeItems = useMemo(() => {
     if (!activeWorker) return [];

@@ -43,9 +43,6 @@ const SystemConfigPanel = lazyWithRetry(() => import('./SystemConfigPanel').then
 const DataMaintenancePanel = lazyWithRetry(() => import('./DataMaintenancePanel').then(m => ({ default: m.DataMaintenancePanel })));
 const AuditHistoryBatchPanel = lazyWithRetry(() => import('./AuditHistoryBatchPanel').then(m => ({ default: m.AuditHistoryBatchPanel })));
 
-// Backward compatibility alias for lazy reward panel
-const AdminRewardManagerSection = AdminRewardCatalogPanel;
-
 type AdminTab =
   | 'workers'
   | 'admins'

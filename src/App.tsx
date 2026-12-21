@@ -91,6 +91,7 @@ import {
   logActivity,
   checkLoginRateLimit,
   logLoginAttempt,
+  verifyWorkerSessionServerSide,
 } from './lib/supabaseService';
 import { supabase } from './lib/supabaseClient';
 import { AtomicTransactionManager } from './lib/atomicService';
@@ -256,7 +257,7 @@ export const App: React.FC = () => {
         effectiveWorker.status === 'inactive' ||
         effectiveWorker.status === 'resigned'
       ) {
-        AuthSessionService.clearCachedWorker();
+        AuthSessionService.clearSession();
         setCurrentWorker(null);
         setShowLoginModal(true);
         throw new Error(
@@ -376,7 +377,7 @@ export const App: React.FC = () => {
     } catch (e) {
       console.warn('Logout error:', e);
     }
-    AuthSessionService.clearCachedWorker();
+    AuthSessionService.clearSession();
     AuthSessionService.broadcastLogout();
     setCurrentWorker(null);
     setAnnouncements([]);
@@ -813,9 +814,23 @@ export const App: React.FC = () => {
   useEffect(() => {
     const initApp = async () => {
       try {
-        // 1. Primary: Restore saved worker session from localStorage
+        // 1. Primary: Restore saved worker session from localStorage (dengan validasi sesi server-side)
         const savedWorkerId = localStorage.getItem('komar_active_worker_id');
         if (savedWorkerId) {
+          const sessionStatus = await verifyWorkerSessionServerSide(
+            savedWorkerId,
+            AuthSessionService.getSessionToken() ?? ''
+          );
+          if (sessionStatus === 'invalid') {
+            AuthSessionService.clearSession();
+            setCurrentWorker(null);
+            setShowLoginModal(true);
+            const workers = await fetchAllWorkers().catch(() => []);
+            setAllWorkers(workers);
+            setLoading(false);
+            return;
+          }
+
           const savedWorker = await fetchWorkerById(savedWorkerId).catch(() => null);
           if (savedWorker) {
             await loadDataForWorker(savedWorker.id, savedWorker);
@@ -1587,6 +1602,8 @@ export const App: React.FC = () => {
   }
 
   // ── Main render ──
+  const userSystemRole: SystemRole = RoleEntity.resolveSystemRole(currentWorker.role);
+
   return (
     <div className="min-h-screen flex flex-col bg-zinc-950 text-zinc-100">
 
@@ -2039,7 +2056,7 @@ export const App: React.FC = () => {
               />
             </React.Suspense>
           </div>
-        ) : (
+        ) : activeView === 'admin' && userSystemRole === 'admin' ? (
           <div className="animate-fade-in">
             <React.Suspense fallback={
               <div className="flex items-center justify-center py-24 text-zinc-500 gap-3 text-sm">
@@ -2060,6 +2077,21 @@ export const App: React.FC = () => {
                 onDeleteReward={handleDeleteReward}
               />
             </React.Suspense>
+          </div>
+        ) : (
+          <div className="card-elevated p-8 text-center border border-rose-500/30 bg-zinc-900/80 max-w-md mx-auto my-12">
+            <ShieldAlert className="w-10 h-10 text-rose-400 mx-auto mb-3" />
+            <h2 className="text-sm font-bold text-white mb-1">Akses Konsol Ditolak</h2>
+            <p className="text-xs text-zinc-400 mb-4">
+              Peran akun Anda tidak memiliki otorisasi untuk membuka tampilan ini.
+            </p>
+            <button
+              type="button"
+              onClick={() => setActiveView(userSystemRole)}
+              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl transition"
+            >
+              Kembali ke Konsol Anda
+            </button>
           </div>
         )}
 

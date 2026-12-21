@@ -23,61 +23,9 @@ import { RoleMutationManager } from '../../domain/RoleMutationManager';
 import { SystemConfigService } from '../../domain/SystemConfigService';
 import { SwalService } from '../../domain/SwalService';
 
-export const SAMPLE_EMPLOYEE_IMPORT_DATA = `328000257\tAGUNG BAGASKARA\tOperator Forklift (WFG)\tWFG
-328000261\tARANIKITA BERU SIBIRO\tAdmin (Timbangan)\tTIM
-328000254\tARI MUHAMAD RIDWAN\tOperator Forklift (WFG)\tWFG
-328000301\tCINDY PERMATASARI\tAdmin (WRM)\tWRM
-328000251\tDEDE SAMAN N\tChecker WFG (WFG)\tWFG
-328000080\tILHAM PAOJI MUHAROM\tOperator Forklift (WRM)\tWRM
-328000262\tJUJUN JUNAEDI\tOPERATOR FORKLIFT (WFG)\tWFG
-328000148\tM ALFIKRI\tChecker WFG (WFG)\tWFG
-328000263\tMAGIE MAGHFIRA\tADMIN (WFG)\tWFG
-328000256\tMIFTAHUS SALAM\tOperator Forklift (WRM)\tWRM
-328000237\tMUHAMAD GAMAN\tOperator Forklift (WRM)\tWRM
-328000271\tNURYANA\tOperator Forklift (WRM)\tWRM
-328000097\tYOGI RUDIYANTO\tPIC Area (WRM)\tWRM
-328000318\tMELIA SALSABILA\tAdmin (GA)\tGA
-328000359\tFIRLY MEITASARI\tAdmin (Expedisi)\tEXP
-328000391\tRANGGA ADITYA\tChecker WFG (WFG)\tWFG
-328000409\tSUHENDI\tPIC Area (WRM)\tWRM
-328000419\tCECEP SUKMA WIJAYA\tChecker WFG (WFG)\tWFG
-328000434\tANGGI MEIDIAN\tPIC Area (WRM)\tWRM
-328000440\tASTRI NUR AULIYA\tAdmin (WRM)\tWRM
-328000438\tWANDI ISMAYADI\tPIC Area (WRM)\tWRM
-328000439\tDENI AZI PRASTYO\tPIC Area (WRM)\tWRM
-328000443\tADIS SUPRIATNA\tAdmin (WFG)\tWFG
-328000453\tABDUL HUSNI \tPIC Area (WRM)\tWRM
-328000471\tSAHRUL ZANURI\tPIC Area (WRM)\tWRM
-328000488\tMUCHAMAD AZIS NURJAMAN\tOPERATOR FORKLIFT (WFG)\tWFG
-328000494\tAkhmad Yuri Maulana\tOperator Forklift (WFG)\tWFG
-328000513\tRAKA PUTRA\tOperator Forklift (WRM)\tWRM
-328000516\tAcep Saepulloh\tOperator Forklift (WRM)\tWRM
-328000603\tAhmad hafid\tOperator Forklift (WRM)\tWRM
-328000610\tABDUL KAHFI\tOperator Forklift (WFG)\tWFG
-328000616\tYENI NURHAENI\tOperator Forklift (WFG)\tWRM
-328000680\tNATASYA SHAFIRA\tAdmin (WRM)\tWRM
-328000639\tSURYA SUBASTIAN\tOperator Forklift (WRM)\tWRM
-328000697\tAZIE RAMADANI\tOPERATOR FORKLIFT (WFG)\tWFG
-328000707\tAgung Purwanto\tOperator Forklift (WFG)\tWFG
-328000712\tAwing\tChecker WRM (WRM)\tWRM
-328000714\tNurasyiah\tAdmin (WRM)\tWRM
-328000720\tBurhan Fauzi Nawawi\tOperator Forklift (WFG)\tWFG
-328000721\tBenito Fabiyan\tAdmin (WFG)\tWFG
-328000723\tAndika Aulya Rahman\tChecker WFG (WFG)\tWFG
-328000731\tAbdul Harish Anshori\tOperator Forklift (WFG)\tWFG
-328000730\tFajar Sampurna Putra\tOperator Forklift (WFG)\tWFG
-328000719\tNOVA HARDIANSYAH\tOPERATOR FORKLIFT (WFG)\tWFG
-328000737\tDIAN PERMANA\tOPERATOR FORKLIFT (WRM)\tWRM
-328000740\tIRFAN ZAINI\tCHECKER WFG (WFG)\tWFG
-328000748\tSeptiyan Nugraha\tCHECKER WFG (WFG)\tWFG
-328000746\tDwi Purnomo\tOperator Forklift (WFG)\tWFG
-328000747\tDODY PRASETYA\tOPERATOR FORKLIFT (WFG)\tWFG
-328000752\tYADI KUSNAEDI\tOPERATOR FORKLIFT (WFG)\tWFG
-328000753\tMuchlis Hudaya\tOperator Forklift (WFG)\tWFG
-328000757\tHILMAN RUHIYAT\tOPERATOR FORKLIFT (WFG)\tWFG
-328000756\tAGUS NURFAJAR\tCHECKER WRM (WRM)\tWRM
-328000767\tINDRI\tADMIN (WRM)\tWRM
-328000780\tRiki Rikmawan\tOPERATOR FORKLIFT (WFG)\tWFG`;
+export const SAMPLE_EMPLOYEE_IMPORT_DATA = `CONTOH-001\tBudi Santoso (Contoh)\tOperator Forklift (WFG)\tWFG
+CONTOH-002\tSiti Rahmawati (Contoh)\tChecker WRM (WRM)\tWRM
+CONTOH-003\tAndi Wijaya (Contoh)\tAdmin (GA)\tGA`;
 
 export interface ParsedImportRow {
   employeeId: string;
@@ -990,7 +938,7 @@ export const AdminStaffPanel: React.FC<AdminStaffPanelProps> = ({
                   onClick={() => setImportRawText(SAMPLE_EMPLOYEE_IMPORT_DATA)}
                   className="text-xs text-emerald-400 hover:underline font-semibold"
                 >
-                  Muat Contoh Data (55 Baris)
+                  Muat Contoh Format (3 Baris Fiktif)
                 </button>
               </div>
 

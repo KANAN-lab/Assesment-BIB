@@ -1,5 +1,6 @@
 import { supabase } from './supabaseClient';
 import { safeLocalStorageSetItem } from './storageSanitizer';
+import { AuthSessionService } from './authSessionService';
 import { getTodayWibDateString, getWibDateString } from './dateUtils';
 import { WorkerEntity } from '../domain/WorkerEntity';
 import { NotificationEngine } from '../domain/NotificationEngine';
@@ -78,7 +79,6 @@ export const FALLBACK_SYSADMIN_ROW: WorkerRow = {
   daily_quiz_completed: true,
   pre_shift_checklist_done: true,
   must_change_password: false,
-  password: 'Aleale#@!123',
   status: 'active',
 };
 
@@ -1211,6 +1211,134 @@ export async function linkWorkerToUser(workerId: string, userId: string, email: 
   return rowToWorkerProfile(data as unknown as WorkerRow);
 }
 
+// ─── Server-Side Auth & Session RPCs (Phase 5 SEC-01 & SEC-02) ────────────────
+
+export type ServerLoginResult =
+  | { status: 'ok'; worker: WorkerProfile; sessionToken: string }
+  | { status: 'failed'; message: string; errorCode?: string }
+  | { status: 'unavailable' };
+
+function isRpcFunctionUnavailable(error: any): boolean {
+  if (!error) return false;
+  const code = String(error.code || '');
+  const msg = String(error.message || '').toLowerCase();
+  const details = String(error.details || '').toLowerCase();
+  return (
+    code === '42883' ||
+    code === 'PGRST202' ||
+    msg.includes('could not find the function') ||
+    msg.includes('does not exist') ||
+    details.includes('could not find the function')
+  );
+}
+
+/**
+ * Verifikasi login 100% di server via RPC rpc_verify_worker_login tanpa pernah
+ * mengirim kolom password ke browser. Jika RPC belum dipasang di Supabase,
+ * mengembalikan status 'unavailable' agar aplikasi live fallback mulus (0% downtime).
+ */
+export async function verifyWorkerLoginServerSide(
+  identifier: string,
+  password: string
+): Promise<ServerLoginResult> {
+  try {
+    const { data, error } = await supabase.rpc('rpc_verify_worker_login', {
+      p_identifier: identifier,
+      p_password: password,
+    });
+
+    if (error) {
+      if (isRpcFunctionUnavailable(error)) {
+        return { status: 'unavailable' };
+      }
+      const msg = String(error.message || '').toLowerCase();
+      if (!error.code && (msg.includes('fetch') || msg.includes('network'))) {
+        return { status: 'unavailable' };
+      }
+      return {
+        status: 'failed',
+        message: error.message || 'Gagal memverifikasi kredensial di server.',
+      };
+    }
+
+    const payload = data as {
+      ok?: boolean;
+      worker?: WorkerRow;
+      session_token?: string;
+      message?: string;
+      error_code?: string;
+    } | null;
+
+    if (!payload) {
+      return { status: 'unavailable' };
+    }
+
+    if (payload.ok && payload.worker && payload.session_token) {
+      AuthSessionService.setSessionToken(payload.session_token);
+      return {
+        status: 'ok',
+        worker: rowToWorkerProfile(payload.worker),
+        sessionToken: payload.session_token,
+      };
+    }
+
+    return {
+      status: 'failed',
+      message: payload.message || 'NIK/Email atau password salah.',
+      errorCode: payload.error_code,
+    };
+  } catch {
+    return { status: 'unavailable' };
+  }
+}
+
+/**
+ * Validasi sesi aktif ke server via RPC rpc_verify_worker_session.
+ * - 'valid': token sah di server & cocok dengan workerId
+ * - 'invalid': token tidak valid / kedaluwarsa / tidak cocok workerId (anti-spoofing DevTools)
+ * - 'unavailable': RPC belum dimigrasi di Supabase atau perangkat sedang offline (zero downtime)
+ */
+export async function verifyWorkerSessionServerSide(
+  workerId: string,
+  token: string
+): Promise<'valid' | 'invalid' | 'unavailable'> {
+  if (!workerId) return 'invalid';
+  try {
+    const { data, error } = await supabase.rpc('rpc_verify_worker_session', {
+      p_worker_id: workerId,
+      p_token: token || '',
+    });
+
+    if (error) {
+      if (isRpcFunctionUnavailable(error)) {
+        return 'unavailable';
+      }
+      const msg = String(error.message || '').toLowerCase();
+      if (!error.code && (msg.includes('fetch') || msg.includes('network'))) {
+        return 'unavailable';
+      }
+      return 'unavailable';
+    }
+
+    return data === true ? 'valid' : 'invalid';
+  } catch {
+    return 'unavailable';
+  }
+}
+
+/**
+ * Mencabut token sesi di server saat logout (non-blocking / best-effort).
+ */
+export async function revokeWorkerSessionServerSide(token: string): Promise<void> {
+  const cleaned = typeof token === 'string' ? token.trim() : '';
+  if (!cleaned) return;
+  try {
+    await supabase.rpc('rpc_revoke_worker_session', { p_token: cleaned });
+  } catch {
+    // Abaikan error saat RPC belum dimigrasi atau offline
+  }
+}
+
 export async function signInWithNikOrEmail(identifier: string, password: string) {
   const cleanInput = identifier.trim();
   if (!cleanInput) throw new Error('NIK / Email tidak boleh kosong.');
@@ -1219,6 +1347,22 @@ export async function signInWithNikOrEmail(identifier: string, password: string)
   await checkLoginRateLimit(cleanInput);
 
   try {
+    // 0. Jalur Utama (Hardened): Verifikasi login 100% di server via RPC SECURITY DEFINER
+    const serverAuth = await verifyWorkerLoginServerSide(cleanInput, password);
+    if (serverAuth.status === 'ok') {
+      await logLoginAttempt(cleanInput, true);
+      return {
+        user: { id: serverAuth.worker.userId || serverAuth.worker.id },
+        worker: serverAuth.worker,
+        sessionToken: serverAuth.sessionToken,
+      };
+    }
+    if (serverAuth.status === 'failed') {
+      await logLoginAttempt(cleanInput, false);
+      throw new Error(serverAuth.message);
+    }
+
+    // Fallback mulus (0% downtime) bila RPC migrasi Phase 5 belum dijalankan di Supabase
     const workerRecord = await findWorkerForAuth(cleanInput);
 
     if (!workerRecord) {
@@ -1278,9 +1422,13 @@ export async function signInWithNikOrEmail(identifier: string, password: string)
     const expectedPassword = workerRecord.password || '123';
     const isMustChange = workerRecord.must_change_password !== false;
 
-    // Akun System Administrator
+    // Akun System Administrator (tidak pernah menggunakan fallback password plaintext di frontend)
     if (workerRecord.employee_id === 'SYS-ADMIN' || workerRecord.role === 'System Administrator') {
-      if (password === expectedPassword) {
+      if (!workerRecord.password) {
+        await logLoginAttempt(cleanInput, false);
+        throw new Error('Kredensial System Administrator tidak dapat diverifikasi (database tidak terjangkau).');
+      }
+      if (password === workerRecord.password) {
         await logLoginAttempt(cleanInput, true);
         return {
           user: { id: workerRecord.user_id || 'sysadmin-id' },
@@ -1586,6 +1734,11 @@ export async function signUpWorker(
       msg = `NIK "${cleanEmpId}" atau Email "${cleanEmail}" sudah terdaftar di database. Pendaftaran ditolak.`;
     }
     throw new Error(msg);
+  }
+
+  // Terbitkan server session token secara otomatis bila akun langsung aktif & RPC tersedia
+  if (initialStatus === 'active') {
+    await verifyWorkerLoginServerSide(cleanEmpId, password).catch(() => {});
   }
 
   return {

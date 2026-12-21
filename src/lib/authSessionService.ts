@@ -2,6 +2,7 @@ import { WorkerProfile } from '../types/assessment';
 
 const CACHED_WORKER_KEY = 'komar_cached_worker_profile';
 const SHARED_DEVICE_KEY = 'komar_shared_device_mode';
+const SESSION_TOKEN_KEY = 'komar_session_token_v1';
 const AUTH_CHANNEL_NAME = 'komar_auth_channel';
 
 export interface AuthBroadcastPayload {
@@ -45,16 +46,59 @@ export class AuthSessionService {
   }
 
   /**
-   * Menghapus cache profil dan penanda sesi saat logout
+   * Menyimpan server session token hasil verifikasi RPC ke localStorage
    */
-  public static clearCachedWorker(): void {
+  public static setSessionToken(token: string | null | undefined): void {
+    try {
+      const cleaned = typeof token === 'string' ? token.trim() : '';
+      if (cleaned) {
+        localStorage.setItem(SESSION_TOKEN_KEY, cleaned);
+      } else {
+        localStorage.removeItem(SESSION_TOKEN_KEY);
+      }
+    } catch (err) {
+      console.warn('[AuthSessionService] Gagal menyimpan session token:', err);
+    }
+  }
+
+  /**
+   * Mengambil server session token aktif dari localStorage
+   */
+  public static getSessionToken(): string | null {
+    try {
+      return localStorage.getItem(SESSION_TOKEN_KEY);
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Menghapus seluruh state sesi lokal termasuk sessionToken dan mencabut sesi di server secara non-blocking
+   */
+  public static clearSession(): void {
+    const activeToken = this.getSessionToken();
     try {
       localStorage.removeItem(CACHED_WORKER_KEY);
       localStorage.removeItem('komar_active_worker_id');
       localStorage.removeItem(SHARED_DEVICE_KEY);
+      localStorage.removeItem(SESSION_TOKEN_KEY);
     } catch (err) {
       console.warn('[AuthSessionService] Gagal membersihkan cache sesi:', err);
     }
+
+    if (activeToken) {
+      // Dynamic import menghindari circular dependency & menjaga pencabutan sesi non-blocking
+      import('./supabaseService')
+        .then(({ revokeWorkerSessionServerSide }) => revokeWorkerSessionServerSide(activeToken))
+        .catch(() => {});
+    }
+  }
+
+  /**
+   * Menghapus cache profil dan penanda sesi saat logout
+   */
+  public static clearCachedWorker(): void {
+    this.clearSession();
   }
 
   /**
