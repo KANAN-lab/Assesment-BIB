@@ -7,7 +7,7 @@ import {
   FileCheck,
   CheckCircle2,
 } from 'lucide-react';
-import { WorkerProfile, RewardItem } from '../types/assessment';
+import { WorkerProfile, RewardItem, IncidentReport } from '../types/assessment';
 import { RoleEntity } from '../domain/RoleEntity';
 import { PpeService } from '../lib/ppeService';
 import { lazyWithRetry } from '../lib/lazyWithRetry';
@@ -28,6 +28,7 @@ const ExecutiveReportPanel = lazyWithRetry(() =>
 
 interface GaConsoleProps {
   workers: WorkerProfile[];
+  incidents?: IncidentReport[];
   currentGaId?: string;
   currentUserName?: string;
   rewardCatalog?: RewardItem[];
@@ -42,6 +43,7 @@ type GaTab = 'ppe-stock' | 'audit-5s' | 'rewards-fulfillment' | 'reports';
 
 export const GaConsole: React.FC<GaConsoleProps> = ({
   workers = [],
+  incidents,
   currentGaId,
   currentUserName = 'General Affairs Lead',
   rewardCatalog = [],
@@ -220,8 +222,10 @@ export const GaConsole: React.FC<GaConsoleProps> = ({
         {activeTab === 'reports' && (
           <ExecutiveReportPanel
             workers={operationalWorkers}
+            incidents={incidents}
             rewardCatalog={rewardCatalog}
             currentUserName={currentUserName}
+            currentUserRole="ga"
           />
         )}
       </React.Suspense>

@@ -13,6 +13,8 @@ import { NotificationEngine } from '../domain/NotificationEngine';
 import { supabase } from './supabaseClient';
 import { getTodayWibDateString, getWibDateString } from './dateUtils';
 
+type WithPendingSync<T> = T & { pendingSync?: boolean };
+
 export class PpeService {
   private static MASTER_STORAGE_KEY = 'gappy_ppe_master_v2';
   private static DIST_STORAGE_KEY = 'gappy_ppe_distributions_v2';
@@ -43,7 +45,63 @@ export class PpeService {
     }
   }
 
-  private static async syncMasterItemToSupabase(item: PpeItemEntity): Promise<void> {
+  private static clearMasterPendingSync(id: string): void {
+    const list = this.getAllMasterItems() as WithPendingSync<PpeItemEntity>[];
+    let changed = false;
+    const next = list.map((item) => {
+      if (item.id === id && item.pendingSync) {
+        changed = true;
+        const { pendingSync: _ps, ...rest } = item;
+        return rest;
+      }
+      return item;
+    });
+    if (changed) {
+      try {
+        localStorage.setItem(this.MASTER_STORAGE_KEY, JSON.stringify(next));
+      } catch {}
+    }
+  }
+
+  private static clearDistributionPendingSync(id: string): void {
+    try {
+      const raw = localStorage.getItem(this.DIST_STORAGE_KEY);
+      if (!raw) return;
+      const list: WithPendingSync<PpeDistributionEntity>[] = JSON.parse(raw);
+      let changed = false;
+      const next = list.map((item) => {
+        if (item.id === id && item.pendingSync) {
+          changed = true;
+          const { pendingSync: _ps, ...rest } = item;
+          return rest;
+        }
+        return item;
+      });
+      if (changed) {
+        localStorage.setItem(this.DIST_STORAGE_KEY, JSON.stringify(next));
+      }
+    } catch {}
+  }
+
+  private static clearDamageReportPendingSync(id: string): void {
+    const list = this.getAllDamageReports() as WithPendingSync<PpeDamageReportEntity>[];
+    let changed = false;
+    const next = list.map((item) => {
+      if (item.id === id && item.pendingSync) {
+        changed = true;
+        const { pendingSync: _ps, ...rest } = item;
+        return rest;
+      }
+      return item;
+    });
+    if (changed) {
+      try {
+        localStorage.setItem(this.DAMAGE_STORAGE_KEY, JSON.stringify(next));
+      } catch {}
+    }
+  }
+
+  private static async syncMasterItemToSupabase(item: PpeItemEntity): Promise<boolean> {
     try {
       const lifespanDays = Math.max(1, Math.round((item.standardLifespanMonths || 6) * 30));
       const updatedAt = item.updatedAt || new Date().toISOString();
@@ -70,7 +128,10 @@ export class PpeService {
         .from('ppe_items')
         .upsert(primaryPayload, { onConflict: 'id' });
 
-      if (!error) return;
+      if (!error) {
+        this.clearMasterPendingSync(item.id);
+        return true;
+      }
 
       // Fallback kompatibilitas bila tabel ppe_items menggunakan skema migrasi Fase 2 (stock_available / standard_lifespan_days)
       const isSchemaMismatch =
@@ -95,13 +156,17 @@ export class PpeService {
 
         if (fallbackErr) {
           console.warn('[PpeService] Gagal sync master APD ke Supabase ppe_items (fallback):', fallbackErr.message);
+          return false;
         }
-        return;
+        this.clearMasterPendingSync(item.id);
+        return true;
       }
 
       console.warn('[PpeService] Gagal sync master APD ke Supabase ppe_items:', error.message);
+      return false;
     } catch (err) {
       console.warn('[PpeService] Exception sync master APD ke Supabase ppe_items:', err);
+      return false;
     }
   }
 
@@ -156,14 +221,16 @@ export class PpeService {
         });
 
         const remoteIds = new Set(remoteList.map((r) => r.id));
-        const localOnly = localList.filter((l) => !remoteIds.has(l.id));
+        // Supabase adalah source of truth; hanya pertahankan & dorong item lokal yang eksplisit pendingSync === true
+        const pendingLocal = (localList as WithPendingSync<PpeItemEntity>[]).filter(
+          (l) => !remoteIds.has(l.id) && l.pendingSync === true
+        );
 
-        // Sinkronkan item lokal yang belum ada di Supabase agar distribusi tidak gagal FK 23503
-        for (const item of localOnly) {
+        for (const item of pendingLocal) {
           void this.syncMasterItemToSupabase(item);
         }
 
-        const merged = [...remoteList, ...localOnly];
+        const merged = [...remoteList, ...pendingLocal];
         this.saveAllMaster(merged);
         return merged;
       }
@@ -176,13 +243,14 @@ export class PpeService {
   public static addMasterItem(
     data: Omit<PpeItemEntity, 'id' | 'stockDistributed' | 'createdAt' | 'updatedAt'>
   ): PpeItemEntity {
-    const list = this.getAllMasterItems();
-    const newItem: PpeItemEntity = {
+    const list = this.getAllMasterItems() as WithPendingSync<PpeItemEntity>[];
+    const newItem: WithPendingSync<PpeItemEntity> = {
       ...data,
       id: `ppe-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       stockDistributed: 0,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
+      pendingSync: true,
     };
 
     const updated = [newItem, ...list];
@@ -327,8 +395,8 @@ export class PpeService {
     masterItem.stockDistributed += data.quantity;
     this.saveAllMaster(masterList);
 
-    const distList = this.getAllDistributions();
-    const newRecord: PpeDistributionEntity = {
+    const distList = this.getAllDistributions() as WithPendingSync<PpeDistributionEntity>[];
+    const newRecord: WithPendingSync<PpeDistributionEntity> = {
       id: `dist-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       workerId: data.workerId,
       workerName: data.workerName,
@@ -349,6 +417,7 @@ export class PpeService {
       daysRemaining: this.calculateDaysRemaining(expectedReplacementDate),
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
+      pendingSync: true,
     };
 
     const updated = [newRecord, ...distList];
@@ -372,7 +441,11 @@ export class PpeService {
         })
       )
       .then(({ error }) => {
-        if (error) console.warn('[PpeService] Supabase ppe_distributions sync warning:', error.message);
+        if (error) {
+          console.warn('[PpeService] Supabase ppe_distributions sync warning:', error.message);
+        } else {
+          this.clearDistributionPendingSync(newRecord.id);
+        }
       }, () => {});
 
     // Catat ke activity_log audit trail
@@ -441,8 +514,8 @@ export class PpeService {
     dist.updatedAt = new Date().toISOString();
     this.saveAllDistributions(distList);
 
-    const damageReports = this.getAllDamageReports();
-    const newReport: PpeDamageReportEntity = {
+    const damageReports = this.getAllDamageReports() as WithPendingSync<PpeDamageReportEntity>[];
+    const newReport: WithPendingSync<PpeDamageReportEntity> = {
       id: `dmg-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       distributionId: dist.id,
       workerId: dist.workerId,
@@ -459,6 +532,7 @@ export class PpeService {
       status: 'pending_review',
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
+      pendingSync: true,
     };
 
     const updated = [newReport, ...damageReports];
@@ -477,7 +551,11 @@ export class PpeService {
         status: 'reported',
       })
       .then(({ error }) => {
-        if (error) console.info('[PpeService] Supabase ppe_damage_reports sync info:', error.message);
+        if (error) {
+          console.info('[PpeService] Supabase ppe_damage_reports sync info:', error.message);
+        } else {
+          this.clearDamageReportPendingSync(newReport.id);
+        }
       }, () => {});
 
     // Perbarui status record distribusi terkait di Supabase
@@ -765,7 +843,34 @@ export class PpeService {
         });
 
         const remoteIds = new Set(mergedRemote.map((r) => r.id));
-        const merged = [...mergedRemote, ...localList.filter((l) => !remoteIds.has(l.id))];
+        // Supabase adalah source of truth; hanya pertahankan distribusi lokal yang eksplisit pendingSync === true
+        const pendingLocal = (localList as WithPendingSync<PpeDistributionEntity>[]).filter(
+          (l) => !remoteIds.has(l.id) && l.pendingSync === true
+        );
+        for (const item of pendingLocal) {
+          supabase
+            .from('ppe_distributions')
+            .upsert(
+              {
+                id: item.id,
+                worker_id: item.workerId,
+                worker_name: item.workerName,
+                worker_division: item.division || 'Logistics Operations',
+                ppe_item_id: item.ppeItemId,
+                ppe_item_name: item.ppeName,
+                serial_or_batch_number: item.serialOrBatchNumber || null,
+                distribution_date: item.distributionDate,
+                expected_replacement_date: item.expectedReplacementDate,
+                status: item.status === 'damaged' || item.status === 'lost' ? 'damaged_lost' : item.status,
+                condition_notes: item.notes || (item.size ? `Ukuran: ${item.size}` : null),
+              },
+              { onConflict: 'id' }
+            )
+            .then(({ error: syncErr }) => {
+              if (!syncErr) this.clearDistributionPendingSync(item.id);
+            }, () => {});
+        }
+        const merged = [...mergedRemote, ...pendingLocal];
 
         this.saveAllDistributions(merged);
         return merged;
@@ -869,7 +974,30 @@ export class PpeService {
         });
 
         const remoteIds = new Set(mergedRemote.map((m) => m.id));
-        const finalReports = [...mergedRemote, ...localReports.filter((l) => !remoteIds.has(l.id))];
+        // Supabase adalah source of truth; hanya pertahankan laporan lokal yang eksplisit pendingSync === true
+        const pendingLocal = (localReports as WithPendingSync<PpeDamageReportEntity>[]).filter(
+          (l) => !remoteIds.has(l.id) && l.pendingSync === true
+        );
+        for (const rep of pendingLocal) {
+          supabase
+            .from('ppe_damage_reports')
+            .upsert(
+              {
+                id: rep.id,
+                distribution_id: rep.distributionId,
+                worker_id: rep.workerId,
+                damage_type: rep.damageReason,
+                incident_description: rep.damageDescription,
+                photo_url: rep.photoEvidenceUrl || null,
+                status: 'reported',
+              },
+              { onConflict: 'id' }
+            )
+            .then(({ error: syncErr }) => {
+              if (!syncErr) this.clearDamageReportPendingSync(rep.id);
+            }, () => {});
+        }
+        const finalReports = [...mergedRemote, ...pendingLocal];
 
         this.saveAllDamageReports(finalReports);
         return finalReports;

@@ -4,6 +4,13 @@ import type { QuizQuestion } from '../types/assessment';
 import type { SopQuizQuestion } from '../types/sop';
 import matrixData from '../data/matrixData.json';
 import { getTodayWibDateString } from './dateUtils';
+import { SystemConfigService } from '../domain/SystemConfigService';
+
+function getPerQuestionPoints(questionCount = 5): number {
+  const safeCount = Math.max(1, questionCount);
+  const dailyQuizReward = SystemConfigService.getConfig().dailyQuizRewardPoints || 50;
+  return Math.max(5, Math.round(dailyQuizReward / safeCount));
+}
 
 // ─── Gappy AI Safety & SOP Quiz Engine (100% Dynamic AI & Matrix Driven) ───────
 
@@ -340,13 +347,14 @@ async function fetchQuizzesFromSupabase(division?: string, role?: string): Promi
     const combined = [...specificMatches, ...generalQuestions];
     if (combined.length < 5) return [];
 
+    const perQuestionPoints = getPerQuestionPoints(5);
     return combined.map((item: any) => ({
       id: item.id,
       question: item.question,
       options: typeof item.options === 'string' ? JSON.parse(item.options) : item.options,
       correctAnswerIndex: item.correct_answer_index,
       explanation: item.explanation,
-      pointsReward: item.points_reward || 50,
+      pointsReward: perQuestionPoints,
       category: item.category || 'Safety & APD',
     }));
   } catch (err) {
@@ -456,7 +464,7 @@ Format output HARUS berupa JSON array murni (tanpa markdown, tanpa kode block):
     "options": ["pilihan A", "pilihan B", "pilihan C", "pilihan D"],
     "correctAnswerIndex": 0,
     "explanation": "penjelasan singkat mengapa jawaban ini benar berdasarkan SOP K3 dan matriks kompetensi",
-    "pointsReward": 50,
+    "pointsReward": ${getPerQuestionPoints(5)},
     "category": "Safety & APD"
   }
 ]
@@ -481,7 +489,8 @@ export async function generateDailyQuiz(
   const cached = getCachedQuiz(workerId, role, division);
   if (cached) {
     console.log(`ℹ️ [Gappy AI Engine] Menggunakan cache kuis harian personal (${role} - ${division}) untuk ${workerName || workerId || 'worker'}.`);
-    return cached;
+    const perQuestionPoints = getPerQuestionPoints(cached.length);
+    return cached.map((q) => ({ ...q, pointsReward: perQuestionPoints }));
   }
 
   // 2. Cek Bank Soal Supabase (Penghematan Token API)
@@ -492,6 +501,7 @@ export async function generateDailyQuiz(
     const seed = workerId ? workerId.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0) : Math.random() * 100;
     const shuffledList = [...supabaseBank].sort(() => (Math.sin(seed + Math.random()) > 0 ? 1 : -1));
     const selected = shuffledList.slice(0, 5);
+    const perQuestionPoints = getPerQuestionPoints(selected.length);
 
     const personalizedQuiz = selected.map((q, idx) => {
       const originalCorrect = q.options[q.correctAnswerIndex];
@@ -502,6 +512,7 @@ export async function generateDailyQuiz(
         id: `sb-q-${workerId || 'user'}-${idx}-${Date.now()}`,
         options: shuffledOptions,
         correctAnswerIndex: newCorrectIndex >= 0 ? newCorrectIndex : 0,
+        pointsReward: perQuestionPoints,
       };
     });
 
@@ -552,6 +563,7 @@ export async function generateDailyQuiz(
 
       if (validated.length > 0) {
         // Acak opsi jawaban (A, B, C, D) per pekerja agar tidak bisa saling contek
+        const perQuestionPoints = getPerQuestionPoints(validated.length);
         const shuffledValidated = validated.map((q, idx) => {
           const originalCorrect = q.options[q.correctAnswerIndex];
           const shuffledOptions = [...q.options].sort(() => Math.random() - 0.5);
@@ -561,6 +573,7 @@ export async function generateDailyQuiz(
             id: `gappy-q-${workerId || 'user'}-${idx}-${Date.now()}`,
             options: shuffledOptions,
             correctAnswerIndex: newCorrectIndex >= 0 ? newCorrectIndex : 0,
+            pointsReward: perQuestionPoints,
           };
         });
 
@@ -689,9 +702,11 @@ export async function forceRefreshDailyQuiz(
         );
 
         if (validated.length > 0) {
+          const perQuestionPoints = getPerQuestionPoints(validated.length);
+          const normalized = validated.map((q) => ({ ...q, pointsReward: perQuestionPoints }));
           lastModelNameUsed = modelName;
-          setCachedQuiz(validated, workerId, role, division);
-          saveQuizzesToSupabase(validated, division, role);
+          setCachedQuiz(normalized, workerId, role, division);
+          saveQuizzesToSupabase(normalized, division, role);
           return getQuizStatusMeta(workerId, role, division);
         }
       }

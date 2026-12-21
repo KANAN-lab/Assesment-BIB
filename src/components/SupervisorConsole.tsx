@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { WorkerProfile, IncidentReport } from '../types/assessment';
+import { WorkerProfile, IncidentReport, RewardItem } from '../types/assessment';
 import { matrixEngine } from '../domain/CompetencyMatrixEngine';
 import {
   UserCheck, TrendingUp, TableProperties,
@@ -41,16 +41,27 @@ import {
 
 interface SupervisorConsoleProps {
   workers: WorkerProfile[];
+  rewardCatalog?: RewardItem[];
   currentSupervisorId?: string;
+  currentUserName?: string;
   onUpdateWorkerScore: (auditData: { workerId: string; behaviorScore: number; integrityScore: number; benchmarkScore: number; notes: string; }) => void;
   onOpenMatrixAudit?: (worker: WorkerProfile) => void;
 }
 
 export const SupervisorConsole: React.FC<SupervisorConsoleProps> = ({
   workers,
+  rewardCatalog,
   currentSupervisorId,
+  currentUserName,
   onOpenMatrixAudit,
 }) => {
+  const supervisorDisplayName = useMemo(
+    () =>
+      currentUserName ||
+      workers.find((w) => w.id === currentSupervisorId || w.employeeId === currentSupervisorId)?.name ||
+      'Supervisor Operasional',
+    [currentUserName, workers, currentSupervisorId]
+  );
   // Hanya hitung staf operasional (keluarkan System Administrator & Supervisor)
   const operationalWorkers = useMemo(() => {
     return workers.filter((w) => RoleEntity.isOperationalWorker(w.role) && w.division.toUpperCase() !== 'SYSTEM');
@@ -534,7 +545,9 @@ export const SupervisorConsole: React.FC<SupervisorConsoleProps> = ({
           <ExecutiveReportPanel
             workers={operationalWorkers}
             incidents={incidents}
-            currentUserName="Supervisor Operasional"
+            rewardCatalog={rewardCatalog}
+            currentUserName={supervisorDisplayName}
+            currentUserRole="supervisor"
           />
         </React.Suspense>
       )}

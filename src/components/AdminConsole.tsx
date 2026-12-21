@@ -5,11 +5,11 @@ import {
   BarChart2, ShoppingBag, History, Sparkles, HelpCircle,
   BookOpen, Bell, Truck, HardHat, FileText, ShieldCheck, Users, FileCheck
 } from 'lucide-react';
-import { WorkerProfile, CompetencyItem, RewardItem, ActivityLog } from '../types/assessment';
+import { WorkerProfile, CompetencyItem, RewardItem, ActivityLog, IncidentReport } from '../types/assessment';
 import { DivisionEntity } from '../domain/DivisionEntity';
 import { RoleEntity } from '../domain/RoleEntity';
 import { supabase } from '../lib/supabaseClient';
-import { fetchActivityLog } from '../lib/supabaseService';
+import { fetchActivityLog, fetchIncidentReports } from '../lib/supabaseService';
 import matrixData from '../data/matrixData.json';
 import { SkeletonLoader } from './SkeletonLoader';
 import { lazyWithRetry } from '../lib/lazyWithRetry';
@@ -75,6 +75,7 @@ type AdminTab =
 
 interface AdminConsoleProps {
   workers: WorkerProfile[];
+  incidents?: IncidentReport[];
   currentAdminId?: string;
   onApproveWorker?: (workerId: string) => void;
   onRejectWorker?: (workerId: string) => void;
@@ -145,6 +146,7 @@ function loadCachedRoles(): RoleEntity[] {
 
 export const AdminConsole: React.FC<AdminConsoleProps> = ({
   workers,
+  incidents: incidentsProp,
   currentAdminId,
   onApproveWorker,
   onRejectWorker,
@@ -219,6 +221,26 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
 
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([]);
   const [activityLoading, setActivityLoading] = useState(false);
+  const [fetchedIncidents, setFetchedIncidents] = useState<IncidentReport[]>([]);
+
+  const effectiveIncidents = useMemo(
+    () => (incidentsProp && incidentsProp.length > 0 ? incidentsProp : fetchedIncidents),
+    [incidentsProp, fetchedIncidents]
+  );
+
+  useEffect(() => {
+    if (incidentsProp && incidentsProp.length > 0) return;
+    if (activeTab !== 'reports' && activeTab !== 'iso-compliance') return;
+    let cancelled = false;
+    fetchIncidentReports()
+      .then((data) => {
+        if (!cancelled && Array.isArray(data)) setFetchedIncidents(data);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, incidentsProp]);
 
   const loadActivity = () => {
     setActivityLoading(true);
@@ -554,7 +576,15 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
           />
         )}
 
-        {activeTab === 'reports' && <ExecutiveReportPanel workers={workers} />}
+        {activeTab === 'reports' && (
+          <ExecutiveReportPanel
+            workers={workers}
+            incidents={effectiveIncidents}
+            rewardCatalog={rewardCatalog}
+            currentUserName={currentAdminName}
+            currentUserRole="admin"
+          />
+        )}
         {activeTab === 'audit-history' && (
           <AuditHistoryBatchPanel
             workers={workers}
@@ -564,6 +594,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
         {activeTab === 'iso-compliance' && (
           <AdminIsoCompliancePanel
             workers={workers}
+            incidents={effectiveIncidents}
             currentAdminId={currentAdminId}
             showToast={showToast}
             onNavigateTab={(tabKey) => setActiveTab(tabKey as AdminTab)}

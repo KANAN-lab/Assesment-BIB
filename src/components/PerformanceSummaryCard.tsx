@@ -12,24 +12,56 @@ export const PerformanceSummaryCard: React.FC<PerformanceSummaryCardProps> = ({
   worker,
   onOpenCompetencyModal,
 }) => {
-  // Hitung target tier berikutnya
-  const getNextTierGoal = (currentPoints: number, tier: string) => {
-    if (tier.includes('Champion')) return { targetPoints: 5000, nextTier: 'Legendary Master', remaining: 0 };
-    if (tier.includes('Elite'))    return { targetPoints: 2500, nextTier: 'Safety Champion', remaining: Math.max(0, 2500 - currentPoints) };
-    if (tier.includes('Pro'))      return { targetPoints: 1000, nextTier: 'Elite Operational', remaining: Math.max(0, 1000 - currentPoints) };
-    return { targetPoints: 500, nextTier: 'Pro Operational', remaining: Math.max(0, 500 - currentPoints) };
+  // Dynamic system configuration (Tier & point targets)
+  const config = SystemConfigService.getConfig();
+  const FALLBACK_TIERS = [
+    { name: 'Novice Operational', minPoints: 0 },
+    { name: 'Pro Specialist', minPoints: 500 },
+    { name: 'Elite Logistician', minPoints: 1500 },
+    { name: 'Legendary Champion', minPoints: 3000 },
+  ];
+
+  const customTiers = (config as { customTiers?: Array<{ name: string; minPoints: number }> }).customTiers;
+  const configuredTiers =
+    Array.isArray(customTiers) && customTiers.length > 0
+      ? customTiers
+      : SystemConfigService.getTierConfigs();
+  const sortedTiers = (configuredTiers.length > 0 ? configuredTiers : FALLBACK_TIERS)
+    .map((t) => ({ name: t.name, minPoints: Number(t.minPoints) || 0 }))
+    .sort((a, b) => a.minPoints - b.minPoints);
+
+  // Hitung target tier berikutnya berdasarkan konfigurasi Tier resmi
+  const getNextTierGoal = (currentPoints: number) => {
+    const nextTierDef = sortedTiers.find((t) => t.minPoints > currentPoints);
+    if (nextTierDef) {
+      return {
+        targetPoints: nextTierDef.minPoints,
+        nextTier: nextTierDef.name,
+        remaining: Math.max(0, nextTierDef.minPoints - currentPoints),
+        isMaxTier: false,
+      };
+    }
+    const highestTier = sortedTiers[sortedTiers.length - 1] || FALLBACK_TIERS[FALLBACK_TIERS.length - 1];
+    return {
+      targetPoints: Math.max(1, highestTier.minPoints),
+      nextTier: highestTier.name,
+      remaining: 0,
+      isMaxTier: true,
+    };
   };
 
-  const tierGoal = getNextTierGoal(worker.totalPoints, worker.tier);
-  const tierProgressPct = Math.min(100, Math.round((worker.totalPoints / tierGoal.targetPoints) * 100));
+  const tierGoal = getNextTierGoal(worker.totalPoints);
+  const tierProgressPct = tierGoal.isMaxTier
+    ? 100
+    : Math.min(100, Math.round((worker.totalPoints / Math.max(1, tierGoal.targetPoints)) * 100));
 
-  // Dynamic system point configuration
-  const config = SystemConfigService.getConfig();
   const dailyTargetPts = config.dailyQuizRewardPoints + config.preShiftRewardPoints;
-  const weeklyTargetPts = dailyTargetPts * 7;
-  const activeWeeklyPts = worker.operationalPoints !== undefined ? worker.operationalPoints : worker.totalPoints;
-  const currentWeeklyPts = activeWeeklyPts % weeklyTargetPts;
-  const weeklyPct = Math.min(100, Math.round((currentWeeklyPts / weeklyTargetPts) * 100));
+  const weeklyTargetPts = Math.max(1, dailyTargetPts * 7);
+  const activeWeeklyPts = Math.max(
+    0,
+    worker.operationalPoints !== undefined ? worker.operationalPoints : worker.totalPoints
+  );
+  const weeklyPct = Math.min(100, Math.round((activeWeeklyPts / weeklyTargetPts) * 100));
 
   return (
     <div className="card p-5 space-y-4">
@@ -69,7 +101,7 @@ export const PerformanceSummaryCard: React.FC<PerformanceSummaryCardProps> = ({
 
           <div>
             <div className="flex items-baseline justify-between text-[11px] mb-1">
-              <span className="text-white font-bold font-mono">{currentWeeklyPts} / {weeklyTargetPts} PTS</span>
+              <span className="text-white font-bold font-mono">{activeWeeklyPts} / {weeklyTargetPts} PTS</span>
               <span className="text-zinc-500">Target {dailyTargetPts} PTS/hari</span>
             </div>
             <div className="w-full bg-zinc-900 rounded-full h-2 overflow-hidden">

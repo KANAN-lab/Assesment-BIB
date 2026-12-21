@@ -52,7 +52,7 @@ export const AdminNotificationPanel: React.FC<AdminNotificationPanelProps> = ({ 
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [title, setTitle] = useState('');
   const [message, setMessage] = useState('');
-  const [recipientRole, setRecipientRole] = useState<'all' | 'worker' | 'supervisor' | 'specific'>('all');
+  const [recipientRole, setRecipientRole] = useState<'all' | 'worker' | 'supervisor' | 'hse' | 'ga' | 'hr' | 'admin' | 'specific'>('all');
   const [selectedWorkerId, setSelectedWorkerId] = useState<string>('');
   const [notifType, setNotifType] = useState<NotificationType | ''>('');
   const [sending, setSending] = useState(false);
@@ -161,7 +161,7 @@ export const AdminNotificationPanel: React.FC<AdminNotificationPanelProps> = ({ 
 
   const handleToggleRoleVisibility = (
     type: NotificationType,
-    role: 'worker' | 'supervisor' | 'admin'
+    role: 'worker' | 'supervisor' | 'hse' | 'ga' | 'hr' | 'admin'
   ) => {
     setRoutingPolicy((prev) => ({
       ...prev,
@@ -280,6 +280,9 @@ export const AdminNotificationPanel: React.FC<AdminNotificationPanelProps> = ({ 
     switch (role) {
       case 'worker': return <span className="text-emerald-400 font-semibold">Operational Only</span>;
       case 'supervisor': return <span className="text-indigo-400 font-semibold">Supervisor Only</span>;
+      case 'hse': return <span className="text-amber-400 font-semibold">HSE / EHS Only</span>;
+      case 'ga': return <span className="text-cyan-400 font-semibold">GA & Fasilitas Only</span>;
+      case 'hr': return <span className="text-fuchsia-400 font-semibold">HR & Training Only</span>;
       case 'admin': return <span className="text-purple-400 font-semibold">Admin Only</span>;
       default: return <span className="text-zinc-300 font-semibold">Semua User (Global)</span>;
     }
@@ -395,10 +398,58 @@ export const AdminNotificationPanel: React.FC<AdminNotificationPanelProps> = ({ 
                   </button>
                   <button
                     type="button"
+                    onClick={() => setRecipientRole('hse')}
+                    className={`p-2 rounded-xl border text-xs font-bold transition flex flex-col items-center gap-1 ${
+                      recipientRole === 'hse'
+                        ? 'bg-orange-500/15 border-orange-500/40 text-orange-300'
+                        : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    <ShieldAlert className="w-3.5 h-3.5" />
+                    <span>HSE / EHS</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRecipientRole('ga')}
+                    className={`p-2 rounded-xl border text-xs font-bold transition flex flex-col items-center gap-1 ${
+                      recipientRole === 'ga'
+                        ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
+                        : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    <Layers className="w-3.5 h-3.5" />
+                    <span>GA & Fasilitas</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRecipientRole('hr')}
+                    className={`p-2 rounded-xl border text-xs font-bold transition flex flex-col items-center gap-1 ${
+                      recipientRole === 'hr'
+                        ? 'bg-fuchsia-500/15 border-fuchsia-500/40 text-fuchsia-300'
+                        : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    <Award className="w-3.5 h-3.5" />
+                    <span>HR & Training</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRecipientRole('admin')}
+                    className={`p-2 rounded-xl border text-xs font-bold transition flex flex-col items-center gap-1 ${
+                      recipientRole === 'admin'
+                        ? 'bg-purple-500/15 border-purple-500/40 text-purple-300'
+                        : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    <Shield className="w-3.5 h-3.5" />
+                    <span>Admin</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setRecipientRole('specific')}
                     className={`p-2 rounded-xl border text-xs font-bold transition flex flex-col items-center gap-1 ${
                       recipientRole === 'specific'
-                        ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
+                        ? 'bg-sky-500/15 border-sky-500/40 text-sky-300'
                         : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
                     }`}
                   >
@@ -558,6 +609,10 @@ export const AdminNotificationPanel: React.FC<AdminNotificationPanelProps> = ({ 
                     <option value="all">Semua Target</option>
                     <option value="worker">Operational Only</option>
                     <option value="supervisor">Supervisor Only</option>
+                    <option value="hse">HSE / EHS Only</option>
+                    <option value="ga">GA & Fasilitas Only</option>
+                    <option value="hr">HR & Training Only</option>
+                    <option value="admin">Admin Only</option>
                   </select>
                 </div>
               </div>
@@ -788,6 +843,63 @@ export const AdminNotificationPanel: React.FC<AdminNotificationPanelProps> = ({ 
                           <Square className="w-3 h-3 text-zinc-600" />
                         )}
                         <span>Pengawas (SPV)</span>
+                      </button>
+
+                      {/* HSE Role */}
+                      <button
+                        type="button"
+                        disabled={!cat.enabled}
+                        onClick={() => handleToggleRoleVisibility(cat.type, 'hse')}
+                        className={`px-2.5 py-1 rounded-xl text-[10px] font-bold transition flex items-center gap-1 border disabled:opacity-30 ${
+                          cat.visibleToRoles.includes('hse')
+                            ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                            : 'bg-zinc-950 border-zinc-800 text-zinc-500 hover:text-zinc-300'
+                        }`}
+                      >
+                        {cat.visibleToRoles.includes('hse') ? (
+                          <CheckSquare className="w-3 h-3 text-amber-400" />
+                        ) : (
+                          <Square className="w-3 h-3 text-zinc-600" />
+                        )}
+                        <span>HSE / EHS</span>
+                      </button>
+
+                      {/* GA Role */}
+                      <button
+                        type="button"
+                        disabled={!cat.enabled}
+                        onClick={() => handleToggleRoleVisibility(cat.type, 'ga')}
+                        className={`px-2.5 py-1 rounded-xl text-[10px] font-bold transition flex items-center gap-1 border disabled:opacity-30 ${
+                          cat.visibleToRoles.includes('ga')
+                            ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
+                            : 'bg-zinc-950 border-zinc-800 text-zinc-500 hover:text-zinc-300'
+                        }`}
+                      >
+                        {cat.visibleToRoles.includes('ga') ? (
+                          <CheckSquare className="w-3 h-3 text-cyan-400" />
+                        ) : (
+                          <Square className="w-3 h-3 text-zinc-600" />
+                        )}
+                        <span>GA & Fasilitas</span>
+                      </button>
+
+                      {/* HR Role */}
+                      <button
+                        type="button"
+                        disabled={!cat.enabled}
+                        onClick={() => handleToggleRoleVisibility(cat.type, 'hr')}
+                        className={`px-2.5 py-1 rounded-xl text-[10px] font-bold transition flex items-center gap-1 border disabled:opacity-30 ${
+                          cat.visibleToRoles.includes('hr')
+                            ? 'bg-fuchsia-500/15 border-fuchsia-500/40 text-fuchsia-300'
+                            : 'bg-zinc-950 border-zinc-800 text-zinc-500 hover:text-zinc-300'
+                        }`}
+                      >
+                        {cat.visibleToRoles.includes('hr') ? (
+                          <CheckSquare className="w-3 h-3 text-fuchsia-400" />
+                        ) : (
+                          <Square className="w-3 h-3 text-zinc-600" />
+                        )}
+                        <span>HR & Training</span>
                       </button>
 
                       {/* Admin Role */}

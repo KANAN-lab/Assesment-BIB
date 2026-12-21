@@ -297,7 +297,16 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
       (currentSlide.assessment?.questions?.length || 0) > 0 &&
       !postTestResults[currentSlide.id]?.passed
   );
-  const isSlideAdvanceBlocked = isPdfSlideLocked || isPreTestSlideLocked || isPostTestSlideLocked;
+  const isQuizCheckpointLocked = Boolean(
+    currentSlide.slideType === 'quiz_checkpoint' &&
+      currentSlide.quiz &&
+      (!quizSubmitted || quizError)
+  );
+  const isSlideAdvanceBlocked =
+    isPdfSlideLocked || isPreTestSlideLocked || isPostTestSlideLocked || isQuizCheckpointLocked;
+
+  const defaultSopPts = SystemConfigService.getConfig().sopCompletionDefaultPoints || 50;
+  const effectiveRewardPts = module.pointsReward || defaultSopPts;
 
   const latestPreTestScore = useMemo(() => {
     const vals = Object.values(preTestResults);
@@ -485,6 +494,13 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
       if (speakTimer) clearTimeout(speakTimer);
     };
   }, [currentSlideIndex, isAlreadyCompleted, currentSlide, voiceoverMode, stopSpeech, speakSlide]);
+
+  // Reset state quiz_checkpoint hanya saat berpindah slide agar tidak terbawa antar slide
+  useEffect(() => {
+    setSelectedQuizOption(null);
+    setQuizSubmitted(false);
+    setQuizError(false);
+  }, [currentSlideIndex]);
 
   // Smart Background Preloader untuk mengunduh gambar slide berikutnya & sebelumnya ke memory cache browser
   useEffect(() => {
@@ -1562,7 +1578,6 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
               <button
                 onClick={handleFinalCompletion}
                 disabled={
-                  (currentSlide.slideType === 'quiz_checkpoint' && (!quizSubmitted || quizError)) ||
                   isSlideAdvanceBlocked ||
                   isCompleting
                 }
@@ -1574,9 +1589,13 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
                     ? 'Menyimpan...'
                     : isPostTestSlideLocked
                     ? 'Lulus Post-Test untuk Klaim Poin'
+                    : isQuizCheckpointLocked
+                    ? 'Jawab Kuis Checkpoint Dahulu'
                     : isPdfSlideLocked
                     ? 'Baca PDF s/d Halaman Terakhir'
-                    : `Selesaikan & Klaim +${SystemConfigService.getConfig().sopCompletionDefaultPoints || 50} PTS`}
+                    : isAlreadyCompleted
+                    ? 'Selesai Membaca (Sudah Diklaim)'
+                    : `Selesaikan & Klaim +${effectiveRewardPts} PTS`}
                 </span>
               </button>
             ) : (
@@ -1603,6 +1622,11 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
                   <>
                     <Lock className="w-3.5 h-3.5" />
                     <span>Lulus Post-Test Dahulu</span>
+                  </>
+                ) : isQuizCheckpointLocked ? (
+                  <>
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>Jawab Kuis Checkpoint Dahulu</span>
                   </>
                 ) : isPdfSlideLocked ? (
                   <>

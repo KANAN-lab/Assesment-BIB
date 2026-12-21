@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { QuizQuestion } from '../types/assessment';
 import { generateDailyQuiz } from '../lib/geminiService';
+import { SystemConfigService } from '../domain/SystemConfigService';
 
 interface DailyQuestModalProps {
   quizzes?: QuizQuestion[];
@@ -51,6 +52,7 @@ export const DailyQuestModal: React.FC<DailyQuestModalProps> = ({
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
   const [isAnswerSubmitted, setIsAnswerSubmitted] = useState(false);
   const [totalPointsEarned, setTotalPointsEarned] = useState(0);
+  const [correctCount, setCorrectCount] = useState(0);
   const [answeredCount, setAnsweredCount] = useState(0);
   const [isFinished, setIsFinished] = useState(false);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
@@ -217,6 +219,7 @@ export const DailyQuestModal: React.FC<DailyQuestModalProps> = ({
     setAnsweredCount((prev) => prev + 1);
 
     if (selectedOption === activeQuiz.correctAnswerIndex) {
+      setCorrectCount((prev) => prev + 1);
       setTotalPointsEarned((prev) => prev + activeQuiz.pointsReward);
     }
   };
@@ -234,8 +237,14 @@ export const DailyQuestModal: React.FC<DailyQuestModalProps> = ({
     });
   };
 
+  const isPerfectScore = activeQuizzes.length > 0 && correctCount === activeQuizzes.length;
+  const perfectBonus = isPerfectScore
+    ? SystemConfigService.getConfig().perfectQuizBonusPoints || 0
+    : 0;
+  const finalTotalPoints = totalPointsEarned + perfectBonus;
+
   const handleClaimPoints = () => {
-    onCompleteQuiz(totalPointsEarned);
+    onCompleteQuiz(finalTotalPoints);
     onClose();
   };
 
@@ -468,10 +477,33 @@ export const DailyQuestModal: React.FC<DailyQuestModalProps> = ({
               <Award className="w-7 h-7 text-emerald-400" />
             </div>
             <h3 className="text-lg font-black text-white mb-1">Kuis Selesai!</h3>
-            <div className="bg-zinc-900 border border-emerald-500/30 p-4 rounded-xl mb-6">
-              <div className="text-2xl font-black text-emerald-400">+{totalPointsEarned} PTS</div>
+            <p className="text-xs text-zinc-400 mb-3">
+              Jawaban Benar:{' '}
+              <strong className="text-white">
+                {correctCount} / {activeQuizzes.length}
+              </strong>{' '}
+              soal
+            </p>
+            <div className="bg-zinc-900 border border-emerald-500/30 p-4 rounded-xl mb-6 space-y-2.5 text-left">
+              <div className="text-center text-2xl font-black text-emerald-400">
+                +{finalTotalPoints} PTS
+              </div>
+              <div className="border-t border-zinc-800 pt-2.5 space-y-1 text-xs">
+                <div className="flex items-center justify-between text-zinc-300">
+                  <span>Skor Soal ({correctCount}/{activeQuizzes.length} benar)</span>
+                  <span className="font-mono font-bold text-white">+{totalPointsEarned} PTS</span>
+                </div>
+                <div className="flex items-center justify-between text-amber-300">
+                  <span>Bonus Sempurna {isPerfectScore ? '(100% Benar)' : '(Belum Sempurna)'}</span>
+                  <span className="font-mono font-bold">+{perfectBonus} PTS</span>
+                </div>
+              </div>
+              <p className="text-[11px] text-zinc-400 bg-zinc-950/70 border border-zinc-800 rounded-lg px-2.5 py-2 leading-relaxed">
+                Total poin dasar di atas akan dikalikan otomatis dengan{' '}
+                <strong className="text-amber-300">Streak Multiplier</strong> aktif Anda (1.2x ≥7 hari, 1.5x ≥14 hari, 2.0x ≥30 hari) saat disimpan ke server.
+              </p>
             </div>
-            <button onClick={handleClaimPoints} className="w-full py-2.5 bg-emerald-600 text-white font-bold text-xs rounded-xl">Klaim & Tutup</button>
+            <button onClick={handleClaimPoints} className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl transition">Klaim & Tutup</button>
           </div>
         )}
       </div>

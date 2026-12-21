@@ -10,7 +10,7 @@ import {
   Loader2,
   History
 } from 'lucide-react';
-import { WorkerProfile } from '../types/assessment';
+import { WorkerProfile, IncidentReport, RewardItem } from '../types/assessment';
 import { RoleEntity } from '../domain/RoleEntity';
 import { WorkerEntity } from '../domain/WorkerEntity';
 import { WorkerAvatar } from './WorkerAvatar';
@@ -43,6 +43,8 @@ const AuditHistoryBatchPanel = lazyWithRetry(() =>
 
 interface HrConsoleProps {
   workers: WorkerProfile[];
+  incidents?: IncidentReport[];
+  rewardCatalog?: RewardItem[];
   currentHrId?: string;
   currentUserName?: string;
   onOpenMatrixAudit?: (worker: WorkerProfile) => void;
@@ -52,6 +54,8 @@ type HrTab = 'competency' | 'audit-history' | 'retraining' | 'sop-curriculum' | 
 
 export const HrConsole: React.FC<HrConsoleProps> = ({
   workers = [],
+  incidents,
+  rewardCatalog,
   currentHrId,
   currentUserName = 'HR Specialist',
   onOpenMatrixAudit,
@@ -469,7 +473,10 @@ export const HrConsole: React.FC<HrConsoleProps> = ({
         {activeTab === 'reports' && (
           <ExecutiveReportPanel
             workers={operationalWorkers}
+            incidents={incidents}
+            rewardCatalog={rewardCatalog}
             currentUserName={currentUserName}
+            currentUserRole="hr"
           />
         )}
       </React.Suspense>

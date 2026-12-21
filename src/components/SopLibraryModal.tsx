@@ -64,20 +64,47 @@ export const SopLibraryModal: React.FC<SopLibraryModalProps> = ({
   const loadData = async () => {
     setLoading(true);
     try {
-      const [mods, prog] = await Promise.all([
+      const [filteredMods, prog] = await Promise.all([
         fetchAllSopModules(workerDivision, workerRole),
         fetchWorkerSopProgress(workerId),
       ]);
-      setModules(mods);
-      setProgressMap(prog);
 
       // Load active gap training assignments
       const activeAssignments = TrainingAssignmentService.getActiveAssignmentsForWorker(workerId);
-      setAssignedModuleCodes(activeAssignments.map((a) => a.moduleCode.toUpperCase()));
+      const assignedCodes = activeAssignments.map((a) => a.moduleCode.toUpperCase());
+      setAssignedModuleCodes(assignedCodes);
+
+      // Pastikan modul tugas re-training atau initialModuleCode tetap muncul meski target divisi/role berbeda
+      const requiredCodes = new Set<string>(assignedCodes);
+      if (initialModuleCode) {
+        requiredCodes.add(initialModuleCode.toUpperCase());
+      }
+
+      let finalMods = filteredMods;
+      if (requiredCodes.size > 0) {
+        const presentCodes = new Set(filteredMods.map((m) => m.code.toUpperCase()));
+        const hasMissing = Array.from(requiredCodes).some((code) => !presentCodes.has(code));
+        if (hasMissing) {
+          const allMods = await fetchAllSopModules();
+          const presentIds = new Set(filteredMods.map((m) => m.id));
+          const extraMods = allMods.filter(
+            (m) =>
+              requiredCodes.has(m.code.toUpperCase()) &&
+              !presentCodes.has(m.code.toUpperCase()) &&
+              !presentIds.has(m.id)
+          );
+          if (extraMods.length > 0) {
+            finalMods = [...extraMods, ...filteredMods];
+          }
+        }
+      }
+
+      setModules(finalMods);
+      setProgressMap(prog);
 
       // Auto-open requested module if initialModuleCode is passed
-      if (initialModuleCode && mods && mods.length > 0) {
-        const found = mods.find(
+      if (initialModuleCode && finalMods.length > 0) {
+        const found = finalMods.find(
           (m) => m.code.toUpperCase() === initialModuleCode.toUpperCase()
         );
         if (found) {
@@ -106,7 +133,7 @@ export const SopLibraryModal: React.FC<SopLibraryModalProps> = ({
       document.body.style.overflow = 'unset';
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [workerId, workerDivision, workerRole, onClose]);
+  }, [workerId, workerDivision, workerRole, initialModuleCode, onClose]);
 
   // Handle completion callback from slideshow reader
   const handleCompleteModule = async (

@@ -10,7 +10,7 @@ import {
   CheckCircle,
   Loader2
 } from 'lucide-react';
-import { WorkerProfile, IncidentReport } from '../types/assessment';
+import { WorkerProfile, IncidentReport, RewardItem } from '../types/assessment';
 import { RoleEntity } from '../domain/RoleEntity';
 import { fetchIncidentReports, updateIncidentCapaAndStatus } from '../lib/supabaseService';
 import { LicenseService } from '../lib/licenseService';
@@ -39,18 +39,32 @@ const ExecutiveReportPanel = lazyWithRetry(() =>
 
 interface HseConsoleProps {
   workers: WorkerProfile[];
+  rewardCatalog?: RewardItem[];
   currentHseId?: string;
   currentUserName?: string;
+  onShowToast?: (msg: string) => void;
 }
 
 type HseTab = 'incidents' | 'gemba' | 'licenses' | 'ppe' | 'reports';
 
 export const HseConsole: React.FC<HseConsoleProps> = ({
   workers = [],
+  rewardCatalog,
   currentHseId,
   currentUserName = 'HSE Specialist',
+  onShowToast,
 }) => {
   const [activeTab, setActiveTab] = useState<HseTab>('incidents');
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  const showToast = (msg: string) => {
+    if (onShowToast) {
+      onShowToast(msg);
+      return;
+    }
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(null), 3500);
+  };
   const [incidents, setIncidents] = useState<IncidentReport[]>([]);
   const [incidentsLoading, setIncidentsLoading] = useState(false);
   const [validatingIncident, setValidatingIncident] = useState<IncidentReport | null>(null);
@@ -130,6 +144,12 @@ export const HseConsole: React.FC<HseConsoleProps> = ({
 
   return (
     <div className="space-y-6 animate-fade-in">
+      {toastMsg && (
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-emerald-950/90 border border-emerald-500/40 text-emerald-200 text-xs px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-2 animate-fade-in">
+          <CheckCircle className="w-4 h-4 shrink-0 text-emerald-400" />
+          <span>{toastMsg}</span>
+        </div>
+      )}
       {/* HSE Header Banner */}
       <div className="card-elevated p-5 sm:p-6 border border-amber-500/30 bg-gradient-to-br from-amber-950/30 via-zinc-950 to-zinc-900 shadow-2xl relative overflow-hidden">
         <div className="absolute top-0 right-0 -mr-16 -mt-16 w-64 h-64 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
@@ -306,7 +326,7 @@ export const HseConsole: React.FC<HseConsoleProps> = ({
             workers={operationalWorkers}
             currentSupervisorName={currentUserName}
             currentSupervisorId={currentHseId}
-            showToast={() => {}}
+            showToast={showToast}
           />
         )}
 
@@ -324,7 +344,9 @@ export const HseConsole: React.FC<HseConsoleProps> = ({
           <ExecutiveReportPanel
             workers={operationalWorkers}
             incidents={incidents}
+            rewardCatalog={rewardCatalog}
             currentUserName={currentUserName}
+            currentUserRole="hse"
           />
         )}
       </React.Suspense>

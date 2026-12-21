@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react'
 import { KudoEntity, KudoReactionType, CULTURAL_TAGS, CulturalValueTag } from '../types/kudos';
 import { KudoService } from '../lib/kudoService';
 import { supabase } from '../lib/supabaseClient';
+import { RoleEntity } from '../domain/RoleEntity';
 import { Award, Loader2, Quote, Pin, Sparkles } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 import { id as localeId } from 'date-fns/locale';
@@ -25,7 +26,17 @@ export function KudoWall({ currentWorkerId, currentUserRole }: KudoWallProps) {
     return kudos.filter((k) => k.message && k.message.includes(selectedTagFilter));
   }, [kudos, selectedTagFilter]);
 
-  const isSupervisorOrAdmin = currentUserRole === 'supervisor' || currentUserRole === 'admin' || currentUserRole === 'SYSTEM_ADMIN';
+  const resolvedSystemRole = useMemo(() => {
+    if (!currentUserRole) return 'worker';
+    const raw = currentUserRole.toLowerCase().trim();
+    if (raw === 'admin' || raw === 'system_admin') return 'admin';
+    if (raw === 'supervisor' || raw === 'hr' || raw === 'hse' || raw === 'ga' || raw === 'worker') {
+      return raw;
+    }
+    return RoleEntity.resolveSystemRole(currentUserRole);
+  }, [currentUserRole]);
+
+  const isSupervisorOrAdmin = ['admin', 'supervisor', 'hr', 'hse'].includes(resolvedSystemRole);
 
   const fetchKudos = useCallback(async (limitOverride?: number) => {
     const targetLimit = limitOverride ?? kudoLimitRef.current;

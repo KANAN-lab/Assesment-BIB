@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   FileText,
   Download,
@@ -17,23 +17,36 @@ import {
   Printer,
   ChevronRight,
   HelpCircle,
-  FileCheck
+  FileCheck,
+  Lock
 } from 'lucide-react';
-import { WorkerProfile, IncidentReport, RewardItem } from '../types/assessment';
+import { WorkerProfile, IncidentReport, RewardItem, SystemRole } from '../types/assessment';
 import { ExecutivePDFReportGenerator, ReportSigningConfig } from '../lib/pdfReportService';
 import { LicenseService } from '../lib/licenseService';
 import { PpeService } from '../lib/ppeService';
 import { getTodayWibDateString } from '../lib/dateUtils';
+import { fetchIncidentReports, fetchRewardCatalog } from '../lib/supabaseService';
 import { RoleEntity } from '../domain/RoleEntity';
 import { WorkerEntity } from '../domain/WorkerEntity';
 import { DivisionEntity } from '../domain/DivisionEntity';
 import { SystemConfigService } from '../domain/SystemConfigService';
+import { PermissionService } from '../domain/PermissionService';
 
 interface ExecutiveReportPanelProps {
   workers: WorkerProfile[];
   incidents?: IncidentReport[];
   rewardCatalog?: RewardItem[];
   currentUserName?: string;
+  currentUserRole?: SystemRole | string;
+}
+
+const KNOWN_SYSTEM_ROLES: SystemRole[] = ['worker', 'supervisor', 'hse', 'ga', 'hr', 'admin'];
+
+function resolveExecutiveSystemRole(rawRole?: SystemRole | string): SystemRole | undefined {
+  if (!rawRole) return undefined;
+  const normalized = rawRole.toLowerCase().trim() as SystemRole;
+  if (KNOWN_SYSTEM_ROLES.includes(normalized)) return normalized;
+  return RoleEntity.resolveSystemRole(rawRole);
 }
 
 type ReportType = 'competency_matrix' | 'k3_incident' | 'monthly_hse_dossier' | 'mhe_sio' | 'ppe_inventory' | 'reward_budget';
@@ -114,12 +127,85 @@ const REPORT_OPTIONS: ReportOptionMeta[] = [
 
 export const ExecutiveReportPanel: React.FC<ExecutiveReportPanelProps> = ({
   workers = [],
-  incidents = [],
-  rewardCatalog = [],
+  incidents: incidentsProp,
+  rewardCatalog: rewardCatalogProp,
   currentUserName = 'System Administrator',
+  currentUserRole,
 }) => {
-  // Selected Report
-  const [selectedReportType, setSelectedReportType] = useState<ReportType>('competency_matrix');
+  const resolvedSystemRole = useMemo(
+    () => resolveExecutiveSystemRole(currentUserRole),
+    [currentUserRole]
+  );
+
+  const canSignReport = (reportId: ReportType): boolean => {
+    if (!resolvedSystemRole) return true;
+    if (PermissionService.canSignExecutiveReport(reportId, resolvedSystemRole)) return true;
+    // monthly_hse_dossier memiliki kewenangan yang sama dengan k3_incident (HSE & Admin)
+    if (reportId === 'monthly_hse_dossier') {
+      return PermissionService.canSignExecutiveReport('k3_incident', resolvedSystemRole);
+    }
+    return false;
+  };
+
+  // Auto-fetch fallback ringan saat prop incidents atau rewardCatalog tidak diberikan / kosong
+  const [fetchedIncidents, setFetchedIncidents] = useState<IncidentReport[]>([]);
+  const [fetchedRewardCatalog, setFetchedRewardCatalog] = useState<RewardItem[]>([]);
+
+  useEffect(() => {
+    if (incidentsProp && incidentsProp.length > 0) return;
+    let cancelled = false;
+    fetchIncidentReports()
+      .then((data) => {
+        if (!cancelled && Array.isArray(data)) setFetchedIncidents(data);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [incidentsProp]);
+
+  useEffect(() => {
+    if (rewardCatalogProp && rewardCatalogProp.length > 0) return;
+    let cancelled = false;
+    fetchRewardCatalog()
+      .then((data) => {
+        if (!cancelled && Array.isArray(data)) setFetchedRewardCatalog(data);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [rewardCatalogProp]);
+
+  const incidents = useMemo(
+    () => (incidentsProp && incidentsProp.length > 0 ? incidentsProp : fetchedIncidents),
+    [incidentsProp, fetchedIncidents]
+  );
+
+  const rewardCatalog = useMemo(
+    () => (rewardCatalogProp && rewardCatalogProp.length > 0 ? rewardCatalogProp : fetchedRewardCatalog),
+    [rewardCatalogProp, fetchedRewardCatalog]
+  );
+
+  const ltiCount = useMemo(
+    () => incidents.filter((i) => i.incidentType === 'injury').length,
+    [incidents]
+  );
+
+  // Selected Report (default ke jenis laporan pertama yang diizinkan sesuai RBAC)
+  const [selectedReportType, setSelectedReportType] = useState<ReportType>(() => {
+    const firstAllowed = REPORT_OPTIONS.find((opt) => canSignReport(opt.id));
+    return firstAllowed ? firstAllowed.id : 'competency_matrix';
+  });
+
+  useEffect(() => {
+    if (!canSignReport(selectedReportType)) {
+      const firstAllowed = REPORT_OPTIONS.find((opt) => canSignReport(opt.id));
+      if (firstAllowed) setSelectedReportType(firstAllowed.id);
+    }
+  }, [resolvedSystemRole]);
+
+  const isSelectedReportAllowed = canSignReport(selectedReportType);
 
   // Year and Period Controls
   const currentYear = new Date().getFullYear();
@@ -227,6 +313,7 @@ export const ExecutiveReportPanel: React.FC<ExecutiveReportPanelProps> = ({
 
   // Handlers for PDF Generation
   const handleGeneratePDF = () => {
+    if (!isSelectedReportAllowed) return;
     switch (selectedReportType) {
       case 'monthly_hse_dossier':
         ExecutivePDFReportGenerator.generateMonthlyHseDossierPDF(
@@ -256,6 +343,7 @@ export const ExecutiveReportPanel: React.FC<ExecutiveReportPanelProps> = ({
   };
 
   const handleGenerateCSV = () => {
+    if (!isSelectedReportAllowed) return;
     switch (selectedReportType) {
       case 'competency_matrix': {
         const headers = ['NIP', 'Nama', 'Role', 'Divisi', 'Tier', 'Behavior', 'Integrity', 'Benchmark', 'Total BIB'];
@@ -320,7 +408,12 @@ export const ExecutiveReportPanel: React.FC<ExecutiveReportPanelProps> = ({
 
         const rows = [
           ['Total Jam Kerja Selamat (Man-Hours)', safeHours, 'Jam Kerja Kumulatif', 'Memenuhi Syarat'],
-          ['Lost Time Injury (LTI)', 0, 'Kasus Nihil (Zero LTI)', 'Sangat Baik'],
+          [
+            'Lost Time Injury (LTI)',
+            ltiCount,
+            ltiCount === 0 ? 'Kasus Nihil (Zero LTI)' : `${ltiCount} Kasus Cedera Tercatat`,
+            ltiCount === 0 ? 'Sangat Baik' : 'Perlu Evaluasi K3',
+          ],
           ['Tingkat Kepatuhan Lisensi SIO MHE', `${licPct}%`, `${validLic} dari ${licenses.length} SIO Valid`, licPct >= 80 ? 'Compliant' : 'Perlu Perpanjangan'],
           ['Penyelesaian Tindakan Korektif (CAPA)', `${capaPct}%`, `${closedInc} Selesai dari ${totalInc} Kasus`, capaPct === 100 ? 'Sempurna' : 'Dalam Monitoring'],
           ['Standar Regulasi Rujukan', 'ISO 45001:2018 & PP 50/2012', 'Klausul 9.1 Pemantauan Kinerja K3', 'Terakreditasi'],
@@ -366,16 +459,18 @@ export const ExecutiveReportPanel: React.FC<ExecutiveReportPanelProps> = ({
         <div className="flex items-center gap-2">
           <button
             onClick={handleGenerateCSV}
-            className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 border border-zinc-700 rounded-xl text-xs font-bold transition flex items-center gap-1.5"
-            title="Unduh Data Mentah Format CSV"
+            disabled={!isSelectedReportAllowed}
+            className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 disabled:cursor-not-allowed text-zinc-300 border border-zinc-700 rounded-xl text-xs font-bold transition flex items-center gap-1.5"
+            title={isSelectedReportAllowed ? 'Unduh Data Mentah Format CSV' : 'Akses dibatasi sesuai kewenangan role Anda'}
           >
             <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
             <span>Unduh CSV</span>
           </button>
           <button
             onClick={handleGeneratePDF}
-            className="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs rounded-xl transition flex items-center gap-2 shadow-lg shadow-indigo-950"
-            title="Cetak & Unduh Dokumen PDF Resmi"
+            disabled={!isSelectedReportAllowed}
+            className="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-black text-xs rounded-xl transition flex items-center gap-2 shadow-lg shadow-indigo-950"
+            title={isSelectedReportAllowed ? 'Cetak & Unduh Dokumen PDF Resmi' : 'Akses dibatasi sesuai kewenangan role Anda'}
           >
             <Printer className="w-4 h-4" />
             <span>Cetak PDF Resmi</span>
@@ -392,13 +487,22 @@ export const ExecutiveReportPanel: React.FC<ExecutiveReportPanelProps> = ({
           {REPORT_OPTIONS.map((opt) => {
             const Icon = opt.icon;
             const isSelected = selectedReportType === opt.id;
+            const isAllowed = canSignReport(opt.id);
             return (
               <button
                 key={opt.id}
                 type="button"
-                onClick={() => setSelectedReportType(opt.id)}
+                disabled={!isAllowed}
+                onClick={() => isAllowed && setSelectedReportType(opt.id)}
+                title={
+                  isAllowed
+                    ? `Pilih ${opt.title}`
+                    : `Laporan ini di luar kewenangan tanda tangan role ${resolvedSystemRole?.toUpperCase() || ''}`
+                }
                 className={`p-4 rounded-2xl border text-left transition relative flex flex-col justify-between ${
-                  isSelected
+                  !isAllowed
+                    ? 'bg-zinc-950/30 border-zinc-900 opacity-45 cursor-not-allowed'
+                    : isSelected
                     ? 'bg-zinc-900 border-indigo-500 ring-2 ring-indigo-500/20 shadow-lg'
                     : 'bg-zinc-950/60 border-zinc-800 hover:border-zinc-700 hover:bg-zinc-900/40'
                 }`}
@@ -418,7 +522,14 @@ export const ExecutiveReportPanel: React.FC<ExecutiveReportPanelProps> = ({
 
                 <div className="pt-3 mt-2 border-t border-zinc-800/80 flex items-center justify-between">
                   <span className="text-[10px] font-bold text-zinc-500 uppercase">{opt.category}</span>
-                  {isSelected && <CheckCircle2 className="w-4 h-4 text-indigo-400" />}
+                  {!isAllowed ? (
+                    <span className="text-[9px] font-bold text-zinc-500 flex items-center gap-1">
+                      <Lock className="w-3 h-3" />
+                      <span>Terbatas</span>
+                    </span>
+                  ) : isSelected ? (
+                    <CheckCircle2 className="w-4 h-4 text-indigo-400" />
+                  ) : null}
                 </div>
               </button>
             );
@@ -661,6 +772,27 @@ export const ExecutiveReportPanel: React.FC<ExecutiveReportPanelProps> = ({
 
               {/* Summary KPIs */}
               <div className="grid grid-cols-3 gap-2.5">
+                {selectedReportType === 'monthly_hse_dossier' && (
+                  <>
+                    <div className="bg-zinc-900 p-2.5 rounded-xl border border-zinc-800 text-center">
+                      <div className="text-[10px] text-zinc-500 font-bold">Lost Time Injury (LTI)</div>
+                      <div className={`text-base font-black ${ltiCount > 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
+                        {ltiCount}
+                      </div>
+                    </div>
+                    <div className="bg-zinc-900 p-2.5 rounded-xl border border-zinc-800 text-center">
+                      <div className="text-[10px] text-zinc-500 font-bold">Total Insiden K3</div>
+                      <div className="text-base font-black text-white">{incidents.length}</div>
+                    </div>
+                    <div className="bg-zinc-900 p-2.5 rounded-xl border border-zinc-800 text-center">
+                      <div className="text-[10px] text-zinc-500 font-bold">SIO Aktif Legal</div>
+                      <div className="text-base font-black text-cyan-400">
+                        {licenses.filter((l) => l.status === 'active').length}/{licenses.length}
+                      </div>
+                    </div>
+                  </>
+                )}
+
                 {selectedReportType === 'competency_matrix' && (() => {
                   const auditedOp = operationalWorkers.filter((w) => WorkerEntity.isOfficiallyAudited(w));
                   const avgAuditedBib = auditedOp.length
@@ -773,6 +905,27 @@ export const ExecutiveReportPanel: React.FC<ExecutiveReportPanelProps> = ({
                   Sampel Rekap Data Lampiran Dokumen:
                 </div>
                 <div className="p-3 text-xs text-zinc-400 space-y-1.5 font-mono text-[11px]">
+                  {selectedReportType === 'monthly_hse_dossier' && (
+                    <>
+                      <div className="flex justify-between border-b border-zinc-800/40 pb-1">
+                        <span>1. Lost Time Injury (LTI — Cedera)</span>
+                        <span className={ltiCount > 0 ? 'text-rose-400 font-bold' : 'text-emerald-400 font-bold'}>
+                          {ltiCount} Kasus
+                        </span>
+                      </div>
+                      <div className="flex justify-between border-b border-zinc-800/40 pb-1">
+                        <span>2. Penyelesaian CAPA Insiden</span>
+                        <span className="text-amber-400 font-bold">
+                          {incidents.filter((i) => i.status === 'resolved' || i.status === 'closed').length}/{incidents.length} Selesai
+                        </span>
+                      </div>
+                      <div className="flex justify-between border-b border-zinc-800/40 pb-1">
+                        <span>3. Kepatuhan Distribusi APD</span>
+                        <span className="text-cyan-400 font-bold">{ppeDistributions.length} Unit Aktif</span>
+                      </div>
+                    </>
+                  )}
+
                   {selectedReportType === 'competency_matrix' &&
                     operationalWorkers.slice(0, 3).map((w, i) => (
                       <div key={w.id} className="flex justify-between border-b border-zinc-800/40 pb-1">
@@ -848,14 +1001,16 @@ export const ExecutiveReportPanel: React.FC<ExecutiveReportPanelProps> = ({
             <div className="flex gap-2">
               <button
                 onClick={handleGenerateCSV}
-                className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-bold text-xs rounded-xl transition flex items-center gap-1.5"
+                disabled={!isSelectedReportAllowed}
+                className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 disabled:cursor-not-allowed text-zinc-300 font-bold text-xs rounded-xl transition flex items-center gap-1.5"
               >
                 <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
                 <span>Download CSV</span>
               </button>
               <button
                 onClick={handleGeneratePDF}
-                className="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs rounded-xl transition flex items-center gap-1.5 shadow-lg shadow-indigo-950"
+                disabled={!isSelectedReportAllowed}
+                className="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-black text-xs rounded-xl transition flex items-center gap-1.5 shadow-lg shadow-indigo-950"
               >
                 <Download className="w-4 h-4" />
                 <span>Download PDF Resmi</span>

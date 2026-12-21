@@ -22,6 +22,8 @@ const ZONES_STORAGE_KEY = 'gappy_5s_zones_v2';
 const RECORDS_STORAGE_KEY = 'gappy_5s_audit_records_v2';
 const EVENT_UPDATED = 'gappy_5s_updated';
 
+type WithPendingSync<T> = T & { pendingSync?: boolean };
+
 export const ZONE_TYPE_META: Record<ZoneType, { label: string; icon: string }> = {
   loading_dock: { label: 'Loading & Unloading Dock', icon: '🚛' },
   racking_aisle: { label: 'Lorong Racking Rak Penyimpanan', icon: '📦' },
@@ -168,7 +170,35 @@ export class Audit5sService {
     };
   }
 
-  private static async upsertZoneToCloud(zone: WarehouseZone5s): Promise<void> {
+  private static clearZonePendingSync(zoneId: string): void {
+    const zones = this.getAllZones() as WithPendingSync<WarehouseZone5s>[];
+    let changed = false;
+    const next = zones.map((z) => {
+      if (z.id === zoneId && z.pendingSync) {
+        changed = true;
+        const { pendingSync: _ps, ...rest } = z;
+        return rest;
+      }
+      return z;
+    });
+    if (changed) safeLocalStorageSetItem(ZONES_STORAGE_KEY, next);
+  }
+
+  private static clearRecordPendingSync(recordId: string): void {
+    const records = this.getAllRecords() as WithPendingSync<Audit5sRecord>[];
+    let changed = false;
+    const next = records.map((r) => {
+      if (r.id === recordId && r.pendingSync) {
+        changed = true;
+        const { pendingSync: _ps, ...rest } = r;
+        return rest;
+      }
+      return r;
+    });
+    if (changed) safeLocalStorageSetItem(RECORDS_STORAGE_KEY, next);
+  }
+
+  private static async upsertZoneToCloud(zone: WarehouseZone5s): Promise<boolean> {
     try {
       const payload = this.zoneToRow(zone);
       let { error } = await supabase.from('warehouse_zones_5s').upsert(payload, { onConflict: 'id' });
@@ -178,13 +208,19 @@ export class Audit5sService {
           .from('warehouse_zones_5s')
           .upsert({ ...payload, pic_worker_id: null }, { onConflict: 'id' }));
       }
-      if (error) console.warn('[Audit5sService] Gagal sinkron zona ke Supabase:', error.message);
+      if (error) {
+        console.warn('[Audit5sService] Gagal sinkron zona ke Supabase:', error.message);
+        return false;
+      }
+      this.clearZonePendingSync(zone.id);
+      return true;
     } catch (err) {
       console.warn('[Audit5sService] Exception upsertZoneToCloud:', err);
+      return false;
     }
   }
 
-  private static async upsertRecordToCloud(record: Audit5sRecord, zone?: WarehouseZone5s): Promise<void> {
+  private static async upsertRecordToCloud(record: Audit5sRecord, zone?: WarehouseZone5s): Promise<boolean> {
     try {
       if (zone) {
         await this.upsertZoneToCloud(zone);
@@ -196,18 +232,26 @@ export class Audit5sService {
           .from('audit_5s_records')
           .upsert({ ...payload, auditor_id: null }, { onConflict: 'id' }));
       }
-      if (error) console.warn('[Audit5sService] Gagal sinkron record audit 5R ke Supabase:', error.message);
+      if (error) {
+        console.warn('[Audit5sService] Gagal sinkron record audit 5R ke Supabase:', error.message);
+        return false;
+      }
+      this.clearRecordPendingSync(record.id);
+      return true;
     } catch (err) {
       console.warn('[Audit5sService] Exception upsertRecordToCloud:', err);
+      return false;
     }
   }
 
   /**
-   * Tarik data Zona & Riwayat Audit 5R dari Supabase (hybrid cache-first + migrasi lokal otomatis).
+   * Tarik data Zona & Riwayat Audit 5R dari Supabase.
+   * Saat online (!error), Supabase adalah source of truth; item lokal tanpa pendingSync === true
+   * yang tidak ada di Supabase dianggap telah dihapus dari perangkat lain (anti-resurrection).
    */
   public static async fetchFromSupabase(): Promise<{ zones: WarehouseZone5s[]; records: Audit5sRecord[] }> {
-    const localZones = this.getAllZones();
-    const localRecords = this.getAllRecords();
+    const localZones = this.getAllZones() as WithPendingSync<WarehouseZone5s>[];
+    const localRecords = this.getAllRecords() as WithPendingSync<Audit5sRecord>[];
 
     try {
       const [zonesRes, recordsRes] = await Promise.all([
@@ -226,25 +270,28 @@ export class Audit5sService {
       const remoteZones = (zonesRes.data || []).map((r) => this.rowToZone(r));
       const remoteRecords = (recordsRes.data || []).map((r) => this.rowToRecord(r));
 
-      // Merge zona: remote sebagai sumber kebenaran, plus dorong zona lokal yang belum ada di cloud
+      // Supabase sebagai source of truth; hanya pertahankan & dorong item lokal yang eksplisit pendingSync === true
       const remoteZoneIds = new Set(remoteZones.map((z) => z.id));
-      const localOnlyZones = localZones.filter((z) => !remoteZoneIds.has(z.id));
-      const mergedZones = [...remoteZones, ...localOnlyZones];
+      const pendingLocalZones = localZones.filter(
+        (z) => !remoteZoneIds.has(z.id) && z.pendingSync === true
+      );
+      const mergedZones: WarehouseZone5s[] = [...remoteZones, ...pendingLocalZones];
 
-      // Merge record: remote + dorong record lokal offline yang belum ada di cloud
       const remoteRecordIds = new Set(remoteRecords.map((r) => r.id));
-      const localOnlyRecords = localRecords.filter((r) => !remoteRecordIds.has(r.id));
-      const mergedRecords = [...remoteRecords, ...localOnlyRecords].sort(
+      const pendingLocalRecords = localRecords.filter(
+        (r) => !remoteRecordIds.has(r.id) && r.pendingSync === true
+      );
+      const mergedRecords: Audit5sRecord[] = [...remoteRecords, ...pendingLocalRecords].sort(
         (a, b) => new Date(b.createdAt || b.auditDate).getTime() - new Date(a.createdAt || a.auditDate).getTime()
       );
 
-      // Push local-only entries ke cloud secara non-blocking
-      if (localOnlyZones.length > 0 || localOnlyRecords.length > 0) {
+      // Push hanya item yang masih pendingSync secara non-blocking
+      if (pendingLocalZones.length > 0 || pendingLocalRecords.length > 0) {
         (async () => {
-          for (const z of localOnlyZones) {
+          for (const z of pendingLocalZones) {
             await this.upsertZoneToCloud(z);
           }
-          for (const rec of localOnlyRecords) {
+          for (const rec of pendingLocalRecords) {
             const z = mergedZones.find((item) => item.id === rec.zoneId);
             await this.upsertRecordToCloud(rec, z);
           }
@@ -279,11 +326,12 @@ export class Audit5sService {
   }
 
   public static addZone(zone: Omit<WarehouseZone5s, 'id' | 'isActive'>): WarehouseZone5s {
-    const zones = this.getAllZones();
-    const newZone: WarehouseZone5s = {
+    const zones = this.getAllZones() as WithPendingSync<WarehouseZone5s>[];
+    const newZone: WithPendingSync<WarehouseZone5s> = {
       ...zone,
       id: `zone_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       isActive: true,
+      pendingSync: true,
     };
     zones.push(newZone);
     this.saveZones(zones);
@@ -393,8 +441,9 @@ export class Audit5sService {
       allocatedRewardPoints: points,
       status,
       createdAt: new Date().toISOString(),
+      pendingSync: true,
       ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
-    } as Audit5sRecord & { idempotencyKey?: string };
+    } as WithPendingSync<Audit5sRecord> & { idempotencyKey?: string };
 
     records.unshift(newRecord);
     this.saveRecords(records);

@@ -595,10 +595,19 @@ export class NotificationEngine {
 
     if (role === 'admin' && policy.adminMonitorAll) return true;
 
+    if (role === 'hse' || role === 'ga' || role === 'hr') {
+      if (category.visibleToRoles.includes(role)) return true;
+      const hasExplicitSpecialistRules =
+        category.visibleToRoles.includes('hse') ||
+        category.visibleToRoles.includes('ga') ||
+        category.visibleToRoles.includes('hr');
+      return hasExplicitSpecialistRules ? false : category.visibleToRoles.includes('supervisor');
+    }
+
     const normalizedRole =
       role === 'admin'
         ? 'admin'
-        : role === 'supervisor' || role === 'hse' || role === 'ga' || role === 'hr'
+        : role === 'supervisor'
         ? 'supervisor'
         : 'worker';
     return category.visibleToRoles.includes(normalizedRole);

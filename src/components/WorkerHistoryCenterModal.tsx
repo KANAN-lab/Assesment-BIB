@@ -94,6 +94,9 @@ interface WorkerHistoryCenterModalProps {
   onClose: () => void;
   workerId: string;
   workerName: string;
+  workerDivision?: string;
+  workerRole?: string;
+  worker?: { division?: string; role?: string };
   initialTab?: 'ledger' | 'audits' | 'kaizen' | 'incidents' | 'disciplinary' | 'handovers' | 'kudos' | 'rewards' | 'sop';
 }
 
@@ -116,6 +119,9 @@ export function WorkerHistoryCenterModal({
   onClose,
   workerId,
   workerName,
+  workerDivision,
+  workerRole,
+  worker,
   initialTab = 'ledger'
 }: WorkerHistoryCenterModalProps) {
   const [activeTab, setActiveTab] = useState<'ledger' | 'audits' | 'kaizen' | 'incidents' | 'disciplinary' | 'handovers' | 'kudos' | 'rewards' | 'sop'>(initialTab);
@@ -153,6 +159,35 @@ export function WorkerHistoryCenterModal({
   };
 
   const tabContainerRef = React.useRef<HTMLDivElement | null>(null);
+  const resolvedScopeRef = React.useRef<{ workerId: string; division?: string; role?: string } | null>(null);
+
+  const resolveWorkerScope = async (): Promise<{ division?: string; role?: string }> => {
+    const propDivision = workerDivision ?? worker?.division;
+    const propRole = workerRole ?? worker?.role;
+    if (propDivision || propRole) {
+      return { division: propDivision, role: propRole };
+    }
+    if (resolvedScopeRef.current && resolvedScopeRef.current.workerId === workerId) {
+      return { division: resolvedScopeRef.current.division, role: resolvedScopeRef.current.role };
+    }
+    try {
+      const cleanId = workerId.replace(/^w-/, '');
+      const { data } = await supabase
+        .from('workers')
+        .select('division, role')
+        .or(`id.eq.${workerId},employee_id.eq.${cleanId}`)
+        .maybeSingle();
+      const scope = {
+        workerId,
+        division: data?.division || undefined,
+        role: data?.role || undefined,
+      };
+      resolvedScopeRef.current = scope;
+      return { division: scope.division, role: scope.role };
+    } catch {
+      return { division: undefined, role: undefined };
+    }
+  };
 
   const scrollTabs = (direction: 'left' | 'right') => {
     if (tabContainerRef.current) {
@@ -245,16 +280,23 @@ export function WorkerHistoryCenterModal({
         });
 
         // 3. Modul SOP K3 Selesai (+ PTS)
-        const [allMods, progMap] = await Promise.all([
+        const { division: sopDiv, role: sopRole } = await resolveWorkerScope();
+        const [relevantMods, allMods, progMap] = await Promise.all([
+          fetchAllSopModules(sopDiv, sopRole),
           fetchAllSopModules(),
           fetchWorkerSopProgress(workerId),
         ]);
-        const completed = allMods
+        const activeRelevantMods = relevantMods.filter((m) => m.isActive !== false);
+        const completedRelevant = activeRelevantMods
           .filter((m) => progMap[m.id]?.isCompleted)
           .map((m) => ({ sop: m, progress: progMap[m.id] }));
-        setTotalSopModules(allMods.length);
-        setCompletedSops(completed);
-        completed.forEach(({ sop: m, progress: p }) => {
+        setTotalSopModules(activeRelevantMods.length);
+        setCompletedSops(completedRelevant);
+
+        const completedAllForLedger = allMods
+          .filter((m) => progMap[m.id]?.isCompleted)
+          .map((m) => ({ sop: m, progress: progMap[m.id] }));
+        completedAllForLedger.forEach(({ sop: m, progress: p }) => {
           entries.push({
             id: `sop_${m.id}`,
             date: p.completedAt || new Date().toISOString(),
@@ -320,7 +362,16 @@ export function WorkerHistoryCenterModal({
           if (actLogs) {
             actLogs.forEach((l: any) => {
               const act = String(l.action || '');
-              if (act.includes('quiz') || act.includes('checklist') || act.includes('sio') || act.includes('refund') || act.includes('expired') || act.includes('audit_5s')) {
+              if (
+                act.includes('quiz') ||
+                act.includes('checklist') ||
+                act.includes('sio') ||
+                act.includes('refund') ||
+                act.includes('expired') ||
+                act.includes('audit_5s') ||
+                act.includes('kudo_sent') ||
+                act.includes('incident_verified')
+              ) {
                 let pts = 0;
                 let title = 'Aktivitas Kepatuhan Operasional';
                 let category = 'Kepatuhan Operasional';
@@ -354,6 +405,30 @@ export function WorkerHistoryCenterModal({
                   category = 'Lisensi & Sertifikasi';
                   badge = 'SIO / MHE';
                   badgeCls = 'bg-blue-500/10 text-blue-400 border-blue-500/30';
+                } else if (act.includes('kudo_sent')) {
+                  pts = plusMatch
+                    ? parseInt(plusMatch[1], 10)
+                    : numMatch
+                    ? parseInt(numMatch[1], 10)
+                    : (sysCfg.kudoSentPoints || 10);
+                  title = 'Bonus Mengirim Kudo Apresiasi';
+                  category = 'Kudo Apresiasi';
+                  badge = 'Kirim Kudo';
+                  badgeCls = 'bg-sky-500/10 text-sky-400 border-sky-500/30';
+                } else if (act.includes('incident_verified')) {
+                  const detailLower = String(l.detail || '').toLowerCase();
+                  const fallbackIncPts = detailLower.includes('near')
+                    ? (sysCfg.nearMissRewardPoints || 75)
+                    : (sysCfg.incidentValidRewardPoints || 50);
+                  pts = plusMatch
+                    ? parseInt(plusMatch[1], 10)
+                    : numMatch
+                    ? parseInt(numMatch[1], 10)
+                    : fallbackIncPts;
+                  title = 'Reward Laporan Insiden / Near-Miss Terverifikasi';
+                  category = 'Pelaporan Insiden K3';
+                  badge = 'Insiden K3';
+                  badgeCls = 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30';
                 } else if (act.includes('refund')) {
                   const detailLower = String(l.detail || '').toLowerCase();
                   const isSafetyPatrol = detailLower.includes('safety patrol');
@@ -448,14 +523,16 @@ export function WorkerHistoryCenterModal({
         const data = await KaizenService.getSuggestionsByWorker(workerId);
         setKaizens(data);
       } else if (activeTab === 'sop') {
-        const [allMods, progMap] = await Promise.all([
-          fetchAllSopModules(),
+        const { division: sopDiv, role: sopRole } = await resolveWorkerScope();
+        const [relevantMods, progMap] = await Promise.all([
+          fetchAllSopModules(sopDiv, sopRole),
           fetchWorkerSopProgress(workerId),
         ]);
-        const completed = allMods
+        const activeRelevantMods = relevantMods.filter((m) => m.isActive !== false);
+        const completed = activeRelevantMods
           .filter((m) => progMap[m.id]?.isCompleted)
           .map((m) => ({ sop: m, progress: progMap[m.id] }));
-        setTotalSopModules(allMods.length);
+        setTotalSopModules(activeRelevantMods.length);
         setCompletedSops(completed);
       } else if (activeTab === 'incidents') {
         const data = await fetchIncidentReports(workerId);

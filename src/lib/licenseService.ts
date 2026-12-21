@@ -5,6 +5,8 @@ import { SystemConfigService } from '../domain/SystemConfigService';
 import { supabase } from './supabaseClient';
 import { getTodayWibDateString } from './dateUtils';
 
+type WithPendingSync<T> = T & { pendingSync?: boolean };
+
 export class LicenseService {
   private static STORAGE_KEY = 'gappy_mhe_licenses_v2';
 
@@ -48,8 +50,30 @@ export class LicenseService {
     }
   }
 
+  private static clearPendingSync(id: string): void {
+    try {
+      const raw = localStorage.getItem(this.STORAGE_KEY);
+      if (!raw) return;
+      const list: WithPendingSync<MheLicenseEntity>[] = JSON.parse(raw);
+      let changed = false;
+      const next = list.map((item) => {
+        if (item.id === id && item.pendingSync) {
+          changed = true;
+          const { pendingSync: _ps, ...rest } = item;
+          return rest;
+        }
+        return item;
+      });
+      if (changed) {
+        localStorage.setItem(this.STORAGE_KEY, JSON.stringify(next));
+      }
+    } catch {}
+  }
+
   /**
-   * Asynchronously fetch licenses from Supabase `mhe_licenses` table, update local cache, and notify UI
+   * Asynchronously fetch licenses from Supabase `mhe_licenses` table, update local cache, and notify UI.
+   * Saat online (!error), Supabase menjadi source of truth (anti-resurrection): item lokal tanpa
+   * pendingSync === true yang sudah dihapus di Supabase tidak akan di-upsert ulang.
    */
   public static async fetchLicensesFromSupabase(): Promise<MheLicenseEntity[]> {
     try {
@@ -66,7 +90,7 @@ export class LicenseService {
         return this.getAllLicenses();
       }
 
-      if (data && Array.isArray(data) && data.length > 0) {
+      if (Array.isArray(data)) {
         const remoteList: MheLicenseEntity[] = data.map((row: any) => {
           const worker = row.worker;
           const { status, daysRemaining } = this.calculateStatusAndDays(row.expiry_date);
@@ -90,17 +114,22 @@ export class LicenseService {
           };
         });
 
-        this.saveAll(remoteList);
-        return remoteList;
+        const localList = this.getAllLicenses() as WithPendingSync<MheLicenseEntity>[];
+        const remoteIds = new Set(remoteList.map((r) => r.id));
+        const pendingLocal = localList.filter(
+          (l) => !remoteIds.has(l.id) && l.pendingSync === true
+        );
+
+        if (pendingLocal.length > 0) {
+          void this.syncLocalToSupabase(pendingLocal);
+        }
+
+        const finalList: MheLicenseEntity[] = [...remoteList, ...pendingLocal];
+        this.saveAll(finalList);
+        return finalList;
       }
 
-      // Jika remote masih kosong tetapi lokal memiliki data, tawarkan initial sync ke Supabase
-      const localList = this.getAllLicenses();
-      if (localList.length > 0) {
-        this.syncLocalToSupabase(localList);
-      }
-
-      return localList;
+      return this.getAllLicenses();
     } catch (err) {
       console.warn('[LicenseService] Network exception fetching from Supabase:', err);
       return this.getAllLicenses();
@@ -108,7 +137,7 @@ export class LicenseService {
   }
 
   /**
-   * Upload existing local licenses to Supabase if table is clean
+   * Upload pending offline local licenses to Supabase
    */
   public static async syncLocalToSupabase(localList: MheLicenseEntity[]): Promise<void> {
     try {
@@ -126,7 +155,10 @@ export class LicenseService {
           status: lic.status,
           notes: lic.notes || null,
         };
-        await supabase.from('mhe_licenses').upsert(payload, { onConflict: 'id' });
+        const { error } = await supabase.from('mhe_licenses').upsert(payload, { onConflict: 'id' });
+        if (!error) {
+          this.clearPendingSync(lic.id);
+        }
       }
     } catch (err) {
       console.warn('[LicenseService] Sync local to Supabase warning:', err);
@@ -180,16 +212,17 @@ export class LicenseService {
   public static async addLicense(
     data: Omit<MheLicenseEntity, 'id' | 'status' | 'daysRemaining' | 'createdAt' | 'updatedAt'>
   ): Promise<MheLicenseEntity> {
-    const list = this.getAllLicenses();
+    const list = this.getAllLicenses() as WithPendingSync<MheLicenseEntity>[];
     const { status, daysRemaining } = this.calculateStatusAndDays(data.expiryDate);
 
-    const newLicense: MheLicenseEntity = {
+    const newLicense: WithPendingSync<MheLicenseEntity> = {
       ...data,
       id: `lic-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       status,
       daysRemaining,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
+      pendingSync: true,
     };
 
     const updated = [newLicense, ...list];
@@ -212,6 +245,8 @@ export class LicenseService {
       });
       if (error) {
         console.warn('[LicenseService] Gagal insert ke Supabase mhe_licenses:', error.message);
+      } else {
+        this.clearPendingSync(newLicense.id);
       }
     } catch (err) {
       console.warn('[LicenseService] Exception insert Supabase:', err);

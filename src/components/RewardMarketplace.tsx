@@ -157,8 +157,16 @@ export const RewardMarketplace: React.FC<RewardMarketplaceProps> = ({
     return filteredCatalog.slice(start, start + pageSize);
   }, [filteredCatalog, catalogPage, pageSize]);
 
+  const isAwaitingFulfillment = (status?: string) => {
+    const s = status || 'pending';
+    return s === 'pending' || s === 'processing' || s === 'ready_for_pickup';
+  };
+
   const filteredHistory = useMemo(() => {
     if (historyStatusFilter === 'all') return redemptionHistory;
+    if (historyStatusFilter === 'pending') {
+      return redemptionHistory.filter((h) => isAwaitingFulfillment(h.status));
+    }
     return redemptionHistory.filter((h) => (h.status || 'pending') === historyStatusFilter);
   }, [redemptionHistory, historyStatusFilter]);
 
@@ -461,7 +469,7 @@ export const RewardMarketplace: React.FC<RewardMarketplaceProps> = ({
               }`}
             >
               <Award className="w-3.5 h-3.5 text-amber-300" />
-              <span>Hall of Fame</span>
+              <span>Klaim Saya</span>
             </button>
           </div>
 
@@ -716,7 +724,7 @@ export const RewardMarketplace: React.FC<RewardMarketplaceProps> = ({
                   historyStatusFilter === 'pending' ? 'bg-amber-600/30 text-amber-300 border border-amber-500/30' : 'bg-zinc-800/60 text-zinc-400 hover:text-white'
                 }`}
               >
-                Menunggu Penyerahan ({redemptionHistory.filter(h => (h.status || 'pending') === 'pending').length})
+                Menunggu Penyerahan ({redemptionHistory.filter(h => isAwaitingFulfillment(h.status)).length})
               </button>
               <button
                 onClick={() => { setHistoryStatusFilter('completed'); setHistoryPage(1); }}
@@ -844,7 +852,7 @@ export const RewardMarketplace: React.FC<RewardMarketplaceProps> = ({
           )}
         </div>
       ) : (
-        /* Hall of Fame & Real-time Feed Tab */
+        /* Personal Redemption Feed Tab */
         <div className="space-y-4">
           <div className="bg-gradient-to-r from-purple-900/30 via-zinc-900 to-amber-900/30 border border-purple-500/30 rounded-2xl p-5 relative overflow-hidden">
             <div className="flex items-center gap-3 mb-2">
@@ -852,8 +860,8 @@ export const RewardMarketplace: React.FC<RewardMarketplaceProps> = ({
                 <Award className="w-5 h-5 text-amber-400" />
               </div>
               <div>
-                <h3 className="font-bold text-white text-sm">Hall of Fame & Feed Penukaran Poin</h3>
-                <p className="text-xs text-zinc-400">Apresiasi Real-time Penukaran Reward Insan Operasional PT. DAYA ANUGRAH MULYA</p>
+                <h3 className="font-bold text-white text-sm">Riwayat Penukaran Poin Saya</h3>
+                <p className="text-xs text-zinc-400">Ringkasan pribadi penukaran poin & voucher reward yang telah Anda klaim</p>
               </div>
             </div>
           </div>
@@ -861,12 +869,12 @@ export const RewardMarketplace: React.FC<RewardMarketplaceProps> = ({
           <div className="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-4 space-y-3">
             <h4 className="text-xs font-bold text-zinc-300 flex items-center gap-2">
               <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-              Aktivitas Klaim Reward Terbaru
+              Aktivitas Klaim Reward Terbaru Saya
             </h4>
 
             {redemptionHistory.length === 0 ? (
               <div className="text-center py-8 text-zinc-500 text-xs">
-                Belum ada klaim reward bulan ini. Jadilah pekerja pertama yang menukar poin!
+                Belum ada riwayat penukaran poin Anda. Kumpulkan poin dan tukarkan di Katalog Item!
               </div>
             ) : (
               <div className="space-y-2">
