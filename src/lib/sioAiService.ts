@@ -1,6 +1,7 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import imageCompression from 'browser-image-compression';
 import { resolveGeminiApiKey, resolveCandidateModels, extractJsonFromAiResponse } from './geminiService';
+import { generateGeminiViaProxy } from './geminiProxyClient';
 import { LicenseType } from '../types/license';
 import { WorkerProfile } from '../types/assessment';
 
@@ -153,11 +154,6 @@ export class SioAiService {
     existingWorkers: WorkerProfile[] = [],
     onProgress?: (status: string) => void
   ): Promise<ExtractedSioData> {
-    const apiKey = await resolveGeminiApiKey();
-    if (!apiKey) {
-      throw new Error('API Key Gemini tidak ditemukan. Harap konfigurasi Gemini API Key di Pengaturan Sistem.');
-    }
-
     // 1. Client-side HD compression: scale to max 1400px, reducing 5-10MB photo to ~300KB (95% bandwidth saving)
     let processedFile: File | Blob = file;
     if (file.type.startsWith('image/') && file.size > 250 * 1024) {
@@ -176,7 +172,6 @@ export class SioAiService {
 
     onProgress?.('Menganalisis dokumen dengan Gappy Vision...');
     const { base64, mimeType } = await this.fileToBase64(processedFile);
-    const genAI = new GoogleGenerativeAI(apiKey.trim());
 
     // 2. Load candidate models dynamically from Admin configuration / Supabase
     const availableModels = await resolveCandidateModels();
@@ -230,43 +225,70 @@ Format Output JSON WAJIB (tanpa markdown tambahan):
     let responseText = '';
     let lastError: any = null;
 
-    for (const modelName of candidateModels) {
-      try {
-        const model = genAI.getGenerativeModel({
-          model: modelName,
-          generationConfig: {
-            responseMimeType: 'application/json',
-            temperature: 0.1,
-          },
-        });
+    // 3. Prioritaskan server-side Edge Function gemini-proxy
+    const proxyRes = await generateGeminiViaProxy({
+      prompt,
+      inlineData: { mimeType, data: base64 },
+      candidateModels,
+    });
 
-        const timeoutPromise = new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error(`Timeout model ${modelName} (12s)`)), 12000)
+    if (proxyRes.ok && proxyRes.text) {
+      responseText = proxyRes.text.trim();
+      if (proxyRes.model) {
+        SioAiService.cachedWorkingModel = proxyRes.model;
+      }
+    } else if (!proxyRes.proxyUnavailable) {
+      throw new Error(
+        proxyRes.error || 'Gagal memproses foto SIO melalui server Gappy AI.'
+      );
+    } else {
+      // Fallback transisi HANYA jika Edge Function belum dideploy DAN VITE_GEMINI_API_KEY tersedia
+      const apiKey = await resolveGeminiApiKey();
+      if (!apiKey) {
+        throw new Error(
+          'Server Gappy AI (gemini-proxy) belum aktif dan VITE_GEMINI_API_KEY tidak tersedia.'
         );
+      }
 
-        const result: any = await Promise.race([
-          model.generateContent([
-            prompt,
-            {
-              inlineData: {
-                data: base64,
-                mimeType,
-              },
+      const genAI = new GoogleGenerativeAI(apiKey.trim());
+      for (const modelName of candidateModels) {
+        try {
+          const model = genAI.getGenerativeModel({
+            model: modelName,
+            generationConfig: {
+              responseMimeType: 'application/json',
+              temperature: 0.1,
             },
-          ]),
-          timeoutPromise,
-        ]);
+          });
 
-        const text = result.response.text();
-        if (text && text.trim().length > 0) {
-          responseText = text.trim();
-          SioAiService.cachedWorkingModel = modelName;
-          break;
+          const timeoutPromise = new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error(`Timeout model ${modelName} (12s)`)), 12000)
+          );
+
+          const result: any = await Promise.race([
+            model.generateContent([
+              prompt,
+              {
+                inlineData: {
+                  data: base64,
+                  mimeType,
+                },
+              },
+            ]),
+            timeoutPromise,
+          ]);
+
+          const text = result.response.text();
+          if (text && text.trim().length > 0) {
+            responseText = text.trim();
+            SioAiService.cachedWorkingModel = modelName;
+            break;
+          }
+        } catch (err: any) {
+          lastError = err;
+          console.warn(`[SioAiService] Model ${modelName} gagal:`, err?.message || err);
+          // Continue to fallback model
         }
-      } catch (err: any) {
-        lastError = err;
-        console.warn(`[SioAiService] Model ${modelName} gagal:`, err?.message || err);
-        // Continue to fallback model
       }
     }
 

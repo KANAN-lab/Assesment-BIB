@@ -10,6 +10,8 @@ import {
   forceRefreshDailyQuiz,
   clearQuizCache,
   saveGeminiApiKeyToSupabase,
+  checkGeminiServerKeyStatus,
+  GeminiServerKeyStatus,
   getCandidateModelsSync,
   resolveCandidateModels,
   saveCandidateModelsToSupabase,
@@ -28,6 +30,8 @@ export const AdminAiQuizPanel: React.FC<AdminAiQuizPanelProps> = ({ showToast })
   const [refreshingQuiz, setRefreshingQuiz] = useState(false);
   const [inputApiKey, setInputApiKey] = useState('');
   const [savingKey, setSavingKey] = useState(false);
+  const [serverKeyStatus, setServerKeyStatus] = useState<GeminiServerKeyStatus | null>(null);
+  const [checkingKeyStatus, setCheckingKeyStatus] = useState(true);
 
   // Dynamic Candidate Models Management
   const [selectedModels, setSelectedModels] = useState<string[]>(() => getCandidateModelsSync());
@@ -36,7 +40,19 @@ export const AdminAiQuizPanel: React.FC<AdminAiQuizPanelProps> = ({ showToast })
   const [savingModels, setSavingModels] = useState(false);
   const [hasFetchedLive, setHasFetchedLive] = useState(false);
 
+  const refreshServerKeyStatus = async () => {
+    setCheckingKeyStatus(true);
+    try {
+      const status = await checkGeminiServerKeyStatus();
+      setServerKeyStatus(status);
+      setQuizMeta(getQuizStatusMeta());
+    } finally {
+      setCheckingKeyStatus(false);
+    }
+  };
+
   useEffect(() => {
+    refreshServerKeyStatus();
     resolveCandidateModels().then((models) => {
       setSelectedModels(models);
     });
@@ -75,11 +91,11 @@ export const AdminAiQuizPanel: React.FC<AdminAiQuizPanelProps> = ({ showToast })
     setSavingKey(true);
     try {
       await saveGeminiApiKeyToSupabase(inputApiKey.trim());
-      showToast('Gemini API Key berhasil disimpan ke database Supabase!');
+      showToast('Gemini API Key berhasil disimpan aman di brankas server (private_secrets via gemini-proxy)!');
       setInputApiKey('');
-      setQuizMeta(getQuizStatusMeta());
+      await refreshServerKeyStatus();
     } catch (err: any) {
-      showToast(err.message || 'Gagal menyimpan API key');
+      showToast(err.message || 'Gagal menyimpan API key ke brankas server');
     } finally {
       setSavingKey(false);
     }
@@ -154,6 +170,15 @@ export const AdminAiQuizPanel: React.FC<AdminAiQuizPanelProps> = ({ showToast })
     }
   };
 
+  const isApiKeyConfigured = serverKeyStatus ? serverKeyStatus.configured : quizMeta.apiKeyConfigured;
+  const apiKeyStatusLabel = checkingKeyStatus && !serverKeyStatus
+    ? 'Memeriksa Server...'
+    : isApiKeyConfigured
+      ? serverKeyStatus?.source === 'env_fallback'
+        ? 'Aktif (Fallback Lokal)'
+        : 'Terkonfigurasi di Server'
+      : 'Belum Dikonfigurasi';
+
   return (
     <div className="space-y-5">
       {/* Module Header Card */}
@@ -212,9 +237,14 @@ export const AdminAiQuizPanel: React.FC<AdminAiQuizPanelProps> = ({ showToast })
             </div>
             <div className="min-w-0">
               <div className="text-[10px] text-zinc-500 font-bold uppercase">Status API Key</div>
-              <div className={`text-xs font-black truncate ${quizMeta.apiKeyConfigured ? 'text-emerald-400' : 'text-amber-400'}`}>
-                {quizMeta.apiKeyConfigured ? 'Terhubung (Aktif)' : 'Belum Dikonfigurasi'}
+              <div className={`text-xs font-black truncate ${isApiKeyConfigured ? 'text-emerald-400' : 'text-amber-400'}`}>
+                {apiKeyStatusLabel}
               </div>
+              {serverKeyStatus?.maskedKey && (
+                <div className="text-[10px] font-mono text-zinc-400 truncate mt-0.5">
+                  {serverKeyStatus.maskedKey}
+                </div>
+              )}
             </div>
           </div>
 
@@ -255,12 +285,12 @@ export const AdminAiQuizPanel: React.FC<AdminAiQuizPanelProps> = ({ showToast })
           </div>
         </div>
 
-        {/* Supabase Secure API Key Config Input */}
+        {/* Server-Side Vault API Key Config Input */}
         <div className="p-4 rounded-xl bg-zinc-900 border border-zinc-800 space-y-2">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
             <label className="text-xs font-bold text-white flex items-center gap-1.5">
               <Key className="w-3.5 h-3.5 text-amber-400" />
-              Konfigurasi Gemini AI API Key (Disimpan Aman Terenkripsi di Database Supabase)
+              Konfigurasi Gemini AI API Key (Brankas Server · private_secrets / gemini-proxy)
             </label>
             <a
               href="https://aistudio.google.com/app/apikey"
@@ -272,12 +302,20 @@ export const AdminAiQuizPanel: React.FC<AdminAiQuizPanelProps> = ({ showToast })
               <ExternalLink className="w-2.5 h-2.5" />
             </a>
           </div>
+          <p className="text-[11px] text-zinc-400">
+            API Key disimpan di brankas server (<code className="text-zinc-300">private_secrets</code>) melalui Edge Function <code className="text-zinc-300">gemini-proxy</code> dan tidak pernah dikirim kembali ke browser.
+            {serverKeyStatus?.maskedKey && (
+              <span className="ml-1.5 text-emerald-400 font-mono">
+                Aktif: {serverKeyStatus.maskedKey}
+              </span>
+            )}
+          </p>
           <div className="flex gap-2">
             <input
               type="password"
               value={inputApiKey}
               onChange={(e) => setInputApiKey(e.target.value)}
-              placeholder="Masukkan Gemini API Key baru Anda..."
+              placeholder="Masukkan Gemini API Key baru untuk disimpan di server..."
               className="flex-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-1.5 text-xs text-white placeholder-zinc-600 focus:outline-none focus:border-amber-500 font-mono"
             />
             <button
@@ -286,19 +324,20 @@ export const AdminAiQuizPanel: React.FC<AdminAiQuizPanelProps> = ({ showToast })
               onClick={handleSaveApiKey}
               className="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 disabled:opacity-50 shrink-0"
             >
-              {savingKey ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Simpan ke Database'}
+              {savingKey ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Simpan ke Server'}
             </button>
           </div>
         </div>
 
         {/* Guidance Banner if API Key is not set */}
-        {!quizMeta.apiKeyConfigured && (
+        {!checkingKeyStatus && !isApiKeyConfigured && (
           <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs flex items-start gap-2.5">
             <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
             <div>
               <div className="font-bold text-amber-300">Gappy AI Mode Fallback (Bank Soal Lokal Aktif)</div>
               <div className="text-[11px] text-amber-200/80 mt-0.5">
-                Aplikasi saat ini menggunakan <strong>Bank Soal Fallback Lokal</strong> agar kuis harian tetap berjalan 100% lancar. Masukkan API key di atas untuk mengaktifkan AI Generatif secara penuh.
+                Aplikasi saat ini menggunakan <strong>Bank Soal Fallback Lokal</strong> agar kuis harian tetap berjalan 100% lancar. Masukkan API key di atas untuk menyimpannya di brankas server (<code className="text-amber-100">private_secrets</code>).
+                {serverKeyStatus?.proxyUnavailable && ' Catatan: Edge Function gemini-proxy belum terdeteksi aktif di Supabase.'}
               </div>
             </div>
           </div>

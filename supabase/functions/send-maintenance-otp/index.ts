@@ -15,7 +15,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
 const ALLOWED_ORIGIN = Deno.env.get('ALLOWED_ORIGIN') || '*';
 const corsHeaders = {
   'Access-Control-Allow-Origin': ALLOWED_ORIGIN,
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-session-token',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
@@ -136,6 +136,37 @@ Deno.serve(async (req: Request) => {
 
   const code = generateCode();
   const admin = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
+
+  // Verifikasi sesi System Administrator dari worker_sessions (SEC-03)
+  const sessionToken = String(req.headers.get('x-session-token') || body?.sessionToken || '').trim();
+  if (!sessionToken) {
+    return json({ ok: false, error: 'Sesi System Administrator diperlukan. Silakan login ulang.' }, 401);
+  }
+  const { data: sess, error: sessErr } = await admin
+    .from('worker_sessions')
+    .select('worker_id, expires_at')
+    .eq('token', sessionToken)
+    .maybeSingle();
+  if (sessErr) {
+    console.error('worker_sessions lookup gagal:', sessErr.message);
+    return json({ ok: false, error: 'Gagal memverifikasi sesi server. Pastikan migrasi keamanan sudah dijalankan.' }, 500);
+  }
+  if (!sess || new Date(sess.expires_at).getTime() <= Date.now()) {
+    return json({ ok: false, error: 'Sesi login telah kedaluwarsa. Silakan login ulang.' }, 401);
+  }
+  const { data: actorWorker, error: actorErr } = await admin
+    .from('workers')
+    .select('id, employee_id, role, status')
+    .eq('id', sess.worker_id)
+    .maybeSingle();
+  const isActiveAdmin =
+    !actorErr &&
+    actorWorker &&
+    (actorWorker.status || 'active') === 'active' &&
+    (actorWorker.role === 'System Administrator' || actorWorker.employee_id === 'SYS-ADMIN');
+  if (!isActiveAdmin) {
+    return json({ ok: false, error: 'Akses ditolak: hanya System Administrator aktif yang dapat meminta OTP.' }, 403);
+  }
 
   // Daftarkan OTP (hash saja yang disimpan) + terapkan pembatasan laju di sisi database.
   const { data: reg, error: regErr } = await admin.rpc('maint_register_otp', {

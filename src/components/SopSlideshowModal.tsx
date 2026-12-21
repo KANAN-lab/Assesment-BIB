@@ -30,6 +30,7 @@ import { GoogleGenerativeAI } from '@google/generative-ai';
 import { SopModule, SopSlide, SopCompletionMeta } from '../types/sop';
 import { formatGoogleDriveImageUrl, getGoogleDriveImageFallbackUrls } from '../lib/googleDriveService';
 import { resolveGeminiApiKey, resolveCandidateModels } from '../lib/geminiService';
+import { generateGeminiViaProxy } from '../lib/geminiProxyClient';
 import { SystemConfigService } from '../domain/SystemConfigService';
 import { lazyWithRetry } from '../lib/lazyWithRetry';
 import { SopAssessmentRunner, SopAssessmentResult } from './SopAssessmentRunner';
@@ -800,23 +801,7 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
     const { contextText, summaryPoints } = buildSlideContext(module, currentSlide);
 
     try {
-      const apiKey = await resolveGeminiApiKey();
-      if (!apiKey || apiKey.trim().length < 10) {
-        if (aiRequestIdRef.current === reqId) {
-          setAiAnswer(
-            buildHonestOfflineFallback(
-              module,
-              currentSlide,
-              summaryPoints,
-              'Asisten Gappy AI belum aktif karena Gemini API key belum disetel oleh Administrator.'
-            )
-          );
-        }
-        return;
-      }
-
       const candidateModels = await resolveCandidateModels();
-      const genAI = new GoogleGenerativeAI(apiKey.trim());
       const prompt = [
         'Anda adalah Gappy AI, asisten K3 dan SOP operasional gudang logistik PT. Daya Anugrah Mulya.',
         'Jawab pertanyaan pekerja secara singkat, jelas, praktis, dan akurat dalam Bahasa Indonesia berdasarkan konteks modul SOP berikut. Maksimal 4 kalimat. Jangan mengarang prosedur di luar konteks SOP jika tidak disebutkan.',
@@ -831,31 +816,63 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
       const deadline = Date.now() + 12_000;
       let answerText: string | null = null;
       let lastError: unknown = null;
+      let proxyFailureReason: string | null = null;
 
-      for (const modelName of candidateModels) {
-        const remainingMs = deadline - Date.now();
-        if (remainingMs <= 0) {
-          lastError = new Error('Timeout 12 detik tercapai');
-          break;
-        }
+      let proxyTimerId: ReturnType<typeof setTimeout> | null = null;
+      const proxyTimeoutPromise = new Promise<never>((_, reject) => {
+        proxyTimerId = setTimeout(() => reject(new Error('Timeout 12 detik tercapai')), 12_000);
+      });
 
-        let timerId: ReturnType<typeof setTimeout> | null = null;
-        try {
-          const model = genAI.getGenerativeModel({ model: modelName });
-          const timeoutPromise = new Promise<never>((_, reject) => {
-            timerId = setTimeout(() => reject(new Error(`Timeout model ${modelName}`)), remainingMs);
-          });
-          const response = await Promise.race([model.generateContent(prompt), timeoutPromise]);
-          const text = response?.response?.text?.()?.trim();
-          if (text) {
-            answerText = text;
-            break;
+      let proxyRes: Awaited<ReturnType<typeof generateGeminiViaProxy>> | null = null;
+      try {
+        proxyRes = await Promise.race([
+          generateGeminiViaProxy({ prompt, candidateModels }),
+          proxyTimeoutPromise,
+        ]);
+      } catch (err) {
+        lastError = err;
+      } finally {
+        if (proxyTimerId) clearTimeout(proxyTimerId);
+      }
+
+      if (proxyRes?.ok && proxyRes.text) {
+        answerText = proxyRes.text.trim();
+      } else if (proxyRes && !proxyRes.proxyUnavailable) {
+        lastError = new Error(proxyRes.error || 'Server Gappy AI menolak permintaan.');
+        proxyFailureReason = proxyRes.error || 'Layanan Gappy AI di server sedang tidak dapat merespons.';
+      } else if (proxyRes?.proxyUnavailable) {
+        // Fallback HANYA jika Edge Function belum dideploy DAN VITE_GEMINI_API_KEY tersedia
+        const apiKey = await resolveGeminiApiKey();
+        if (!apiKey || apiKey.trim().length < 10) {
+          proxyFailureReason = 'Asisten Gappy AI belum aktif karena Gemini API key belum disetel di server.';
+        } else {
+          const genAI = new GoogleGenerativeAI(apiKey.trim());
+          for (const modelName of candidateModels) {
+            const remainingMs = deadline - Date.now();
+            if (remainingMs <= 0) {
+              lastError = new Error('Timeout 12 detik tercapai');
+              break;
+            }
+
+            let timerId: ReturnType<typeof setTimeout> | null = null;
+            try {
+              const model = genAI.getGenerativeModel({ model: modelName });
+              const timeoutPromise = new Promise<never>((_, reject) => {
+                timerId = setTimeout(() => reject(new Error(`Timeout model ${modelName}`)), remainingMs);
+              });
+              const response = await Promise.race([model.generateContent(prompt), timeoutPromise]);
+              const text = response?.response?.text?.()?.trim();
+              if (text) {
+                answerText = text;
+                break;
+              }
+            } catch (err) {
+              lastError = err;
+              console.warn(`[SopSlideshowModal] Gappy AI model ${modelName} gagal:`, err);
+            } finally {
+              if (timerId) clearTimeout(timerId);
+            }
           }
-        } catch (err) {
-          lastError = err;
-          console.warn(`[SopSlideshowModal] Gappy AI model ${modelName} gagal:`, err);
-        } finally {
-          if (timerId) clearTimeout(timerId);
         }
       }
 
@@ -867,7 +884,7 @@ export const SopSlideshowModal: React.FC<SopSlideshowModalProps> = ({
         const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
         const reason = isOffline
           ? 'Perangkat sedang offline sehingga Gappy AI tidak dapat dihubungi.'
-          : 'Gappy AI sedang tidak merespons (timeout 12 detik / gangguan layanan).';
+          : proxyFailureReason || 'Gappy AI sedang tidak merespons (timeout 12 detik / gangguan layanan).';
         console.warn('[SopSlideshowModal] Semua model Gemini gagal:', lastError);
         setAiAnswer(buildHonestOfflineFallback(module, currentSlide, summaryPoints, reason));
       }

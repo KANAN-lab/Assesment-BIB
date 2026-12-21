@@ -1,5 +1,12 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { supabase } from './supabaseClient';
+import {
+  generateGeminiViaProxy,
+  checkGeminiKeyStatusViaProxy,
+  saveGeminiKeyViaProxy,
+  listGeminiModelsViaProxy,
+  type GeminiKeySource,
+} from './geminiProxyClient';
 import type { QuizQuestion } from '../types/assessment';
 import type { SopQuizQuestion } from '../types/sop';
 import matrixData from '../data/matrixData.json';
@@ -52,7 +59,15 @@ function setCachedQuiz(quizzes: QuizQuestion[], workerId?: string, role?: string
   }
 }
 
-let activeSupabaseApiKey: string | null = null;
+let serverKeyConfiguredCache = false;
+
+export interface GeminiServerKeyStatus {
+  configured: boolean;
+  source: GeminiKeySource | 'env_fallback';
+  maskedKey: string | null;
+  proxyUnavailable?: boolean;
+  error?: string;
+}
 
 /**
  * Ekstraktor JSON tangguh dari respon model AI/LLM.
@@ -108,33 +123,110 @@ export async function resolveGeminiApiKey(): Promise<string | undefined> {
   if (envKey && envKey.trim().length > 10) {
     return envKey.trim();
   }
-
-  if (activeSupabaseApiKey) {
-    return activeSupabaseApiKey;
-  }
-
-  try {
-    const { data } = await supabase.from('system_settings').select('value').eq('key', 'gemini_api_key').maybeSingle();
-    if (data && data.value && data.value.trim().length > 10) {
-      activeSupabaseApiKey = data.value.trim();
-      return activeSupabaseApiKey || undefined;
-    }
-  } catch (err) {
-    console.warn('Gagal membaca gemini_api_key dari Supabase system_settings:', err);
-  }
-
   return undefined;
+}
+
+export async function checkGeminiServerKeyStatus(): Promise<GeminiServerKeyStatus> {
+  const res = await checkGeminiKeyStatusViaProxy();
+  if (res.ok) {
+    serverKeyConfiguredCache = res.configured;
+    return {
+      configured: res.configured,
+      source: res.source,
+      maskedKey: res.maskedKey,
+    };
+  }
+
+  if (res.proxyUnavailable) {
+    const envKey = await resolveGeminiApiKey();
+    const hasEnv = isValidGeminiApiKey(envKey);
+    serverKeyConfiguredCache = hasEnv;
+    return {
+      configured: hasEnv,
+      source: hasEnv ? 'env_fallback' : 'none',
+      maskedKey: null,
+      proxyUnavailable: true,
+      error: res.error,
+    };
+  }
+
+  return {
+    configured: false,
+    source: 'none',
+    maskedKey: null,
+    proxyUnavailable: false,
+    error: res.error,
+  };
 }
 
 export async function saveGeminiApiKeyToSupabase(apiKey: string): Promise<void> {
   const cleanKey = apiKey.trim();
-  const { error } = await supabase.from('system_settings').upsert({
-    key: 'gemini_api_key',
-    value: cleanKey,
-    updated_at: new Date().toISOString(),
-  });
-  if (error) throw new Error(`Gagal menyimpan API key ke Supabase: ${error.message}`);
-  activeSupabaseApiKey = cleanKey;
+  const res = await saveGeminiKeyViaProxy(cleanKey);
+
+  if (res.proxyUnavailable) {
+    throw new Error(
+      'Edge Function "gemini-proxy" belum dideploy di Supabase. Deploy fungsi tersebut terlebih dahulu agar Gemini API Key tersimpan aman di brankas server (private_secrets).'
+    );
+  }
+
+  if (!res.ok) {
+    throw new Error(res.error || 'Gagal menyimpan Gemini API Key ke brankas server.');
+  }
+
+  serverKeyConfiguredCache = true;
+}
+
+async function generateTextWithProxyOrEnvFallback(
+  prompt: string,
+  candidateModels: string[],
+  timeoutPerModelMs: number
+): Promise<{ text: string; model: string }> {
+  const proxyRes = await generateGeminiViaProxy({ prompt, candidateModels });
+  if (proxyRes.ok && proxyRes.text) {
+    serverKeyConfiguredCache = true;
+    return {
+      text: proxyRes.text.trim(),
+      model: proxyRes.model || candidateModels[0] || 'gemini-proxy',
+    };
+  }
+
+  if (!proxyRes.proxyUnavailable) {
+    throw new Error(proxyRes.error || 'Layanan Gappy AI di server gagal merespons.');
+  }
+
+  // Fallback transisi HANYA jika Edge Function belum dideploy DAN VITE_GEMINI_API_KEY tersedia
+  const envKey = await resolveGeminiApiKey();
+  if (!isValidGeminiApiKey(envKey)) {
+    throw new Error(
+      proxyRes.error ||
+        'Edge Function gemini-proxy belum tersedia dan VITE_GEMINI_API_KEY tidak dikonfigurasi.'
+    );
+  }
+
+  const genAI = new GoogleGenerativeAI(envKey!.trim());
+  let lastErrorMsg = 'Semua model Gemini gagal merespons.';
+
+  for (const modelName of candidateModels) {
+    try {
+      const model = genAI.getGenerativeModel({ model: modelName });
+      const timeoutPromise = new Promise<never>((_, reject) =>
+        setTimeout(
+          () => reject(new Error(`Timeout model ${modelName} (${Math.round(timeoutPerModelMs / 1000)}s)`)),
+          timeoutPerModelMs
+        )
+      );
+      const result: any = await Promise.race([model.generateContent(prompt), timeoutPromise]);
+      const text = result?.response?.text?.()?.trim();
+      if (text) {
+        return { text, model: modelName };
+      }
+    } catch (err: any) {
+      lastErrorMsg = err?.message || String(err);
+      console.warn(`[Gappy AI Fallback] Model ${modelName} gagal: ${lastErrorMsg}`);
+    }
+  }
+
+  throw new Error(lastErrorMsg);
 }
 
 // ─── Dynamic Candidate Models Management (Multi-Selection & Live API) ───────
@@ -246,9 +338,22 @@ export interface AvailableGeminiModelInfo {
 }
 
 export async function fetchAvailableGeminiModels(customKey?: string): Promise<AvailableGeminiModelInfo[]> {
+  if (!customKey) {
+    const proxyRes = await listGeminiModelsViaProxy();
+    if (proxyRes.ok) {
+      serverKeyConfiguredCache = true;
+      return proxyRes.models;
+    }
+
+    if (!proxyRes.proxyUnavailable) {
+      throw new Error(proxyRes.error || 'Gagal mengambil daftar model dari server Gappy AI.');
+    }
+  }
+
+  // Fallback langsung HANYA jika customKey diberikan atau Edge Function belum dideploy & VITE_GEMINI_API_KEY tersedia
   const apiKey = customKey || (await resolveGeminiApiKey());
   if (!apiKey || apiKey.trim().length < 10) {
-    throw new Error('API Key Gemini tidak valid atau belum dikonfigurasi.');
+    throw new Error('Server Gappy AI (gemini-proxy) belum aktif dan VITE_GEMINI_API_KEY belum dikonfigurasi.');
   }
 
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey.trim()}`;
@@ -520,75 +625,63 @@ export async function generateDailyQuiz(
     return personalizedQuiz;
   }
 
-  // 3. Generate via Gappy AI API (Fast Flash Models)
-  const apiKey = await resolveGeminiApiKey();
-
-  if (!isValidGeminiApiKey(apiKey)) {
-    console.warn('⚠️ [GappyService] VITE_GEMINI_API_KEY belum dikonfigurasi.');
-    return [];
-  }
-
+  // 3. Generate via Gappy AI Server Proxy (fallback VITE_GEMINI_API_KEY hanya jika proxy belum dideploy)
   const candidateModels = await resolveCandidateModels();
-  const genAI = new GoogleGenerativeAI(apiKey!.trim());
+  const promptText = QUIZ_PROMPT(division, role, workerName, workerId, tier);
 
-  for (const modelName of candidateModels) {
-    try {
-      const model = genAI.getGenerativeModel({ model: modelName });
-      const promptText = QUIZ_PROMPT(division, role, workerName, workerId, tier);
+  try {
+    const { text, model: usedModel } = await generateTextWithProxyOrEnvFallback(
+      promptText,
+      candidateModels,
+      7000
+    );
 
-      const timeoutPromise = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error(`Timeout model ${modelName} (7s)`)), 7000)
-      );
-      const result: any = await Promise.race([model.generateContent(promptText), timeoutPromise]);
-      const text = result.response.text().trim();
-
-      const parsed: QuizQuestion[] = extractJsonFromAiResponse<QuizQuestion[]>(text);
-
-      if (!Array.isArray(parsed) || parsed.length === 0) {
-        continue;
-      }
-
-      const validated = parsed
-        .filter(
-          (q) =>
-            q.question &&
-            Array.isArray(q.options) &&
-            q.options.length >= 2 &&
-            typeof q.correctAnswerIndex === 'number'
-        )
-        .map((q) => ({
-          ...q,
-          category: q.category || 'Safety & APD',
-        }));
-
-      if (validated.length > 0) {
-        // Acak opsi jawaban (A, B, C, D) per pekerja agar tidak bisa saling contek
-        const perQuestionPoints = getPerQuestionPoints(validated.length);
-        const shuffledValidated = validated.map((q, idx) => {
-          const originalCorrect = q.options[q.correctAnswerIndex];
-          const shuffledOptions = [...q.options].sort(() => Math.random() - 0.5);
-          const newCorrectIndex = shuffledOptions.indexOf(originalCorrect);
-          return {
-            ...q,
-            id: `gappy-q-${workerId || 'user'}-${idx}-${Date.now()}`,
-            options: shuffledOptions,
-            correctAnswerIndex: newCorrectIndex >= 0 ? newCorrectIndex : 0,
-            pointsReward: perQuestionPoints,
-          };
-        });
-
-        console.log(`✅ [Gappy AI] Berhasil membuat ${shuffledValidated.length} soal K3 personal untuk ${workerName || workerId} (${modelName})!`);
-        lastModelNameUsed = modelName;
-        setCachedQuiz(shuffledValidated, workerId, role, division);
-
-        // Simpan soal buatan AI ke Supabase secara otomatis untuk memperkaya bank soal
-        saveQuizzesToSupabase(shuffledValidated, division, role);
-
-        return shuffledValidated;
-      }
-    } catch (err: any) {
-      console.warn(`[Gappy AI] Model ${modelName} melempar error: ${err?.message || err}, mencoba model berikutnya...`);
+    const parsed: QuizQuestion[] = extractJsonFromAiResponse<QuizQuestion[]>(text);
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      console.warn('⚠️ [Gappy AI] Format respon kuis kosong/tidak valid.');
+      return [];
     }
+
+    const validated = parsed
+      .filter(
+        (q) =>
+          q.question &&
+          Array.isArray(q.options) &&
+          q.options.length >= 2 &&
+          typeof q.correctAnswerIndex === 'number'
+      )
+      .map((q) => ({
+        ...q,
+        category: q.category || 'Safety & APD',
+      }));
+
+    if (validated.length > 0) {
+      // Acak opsi jawaban (A, B, C, D) per pekerja agar tidak bisa saling contek
+      const perQuestionPoints = getPerQuestionPoints(validated.length);
+      const shuffledValidated = validated.map((q, idx) => {
+        const originalCorrect = q.options[q.correctAnswerIndex];
+        const shuffledOptions = [...q.options].sort(() => Math.random() - 0.5);
+        const newCorrectIndex = shuffledOptions.indexOf(originalCorrect);
+        return {
+          ...q,
+          id: `gappy-q-${workerId || 'user'}-${idx}-${Date.now()}`,
+          options: shuffledOptions,
+          correctAnswerIndex: newCorrectIndex >= 0 ? newCorrectIndex : 0,
+          pointsReward: perQuestionPoints,
+        };
+      });
+
+      console.log(`✅ [Gappy AI] Berhasil membuat ${shuffledValidated.length} soal K3 personal untuk ${workerName || workerId} (${usedModel})!`);
+      lastModelNameUsed = usedModel;
+      setCachedQuiz(shuffledValidated, workerId, role, division);
+
+      // Simpan soal buatan AI ke Supabase secara otomatis untuk memperkaya bank soal
+      saveQuizzesToSupabase(shuffledValidated, division, role);
+
+      return shuffledValidated;
+    }
+  } catch (err: any) {
+    console.warn(`⚠️ [Gappy AI] Gagal membuat kuis harian: ${err?.message || err}`);
   }
 
   console.warn('⚠️ [Gappy AI] Gappy AI API tidak merespon.');
@@ -625,7 +718,7 @@ export function clearQuizCache(): void {
 
 export function getQuizStatusMeta(workerId?: string, role?: string, division?: string): QuizStatusMeta {
   const apiKey = import.meta.env.VITE_GEMINI_API_KEY as string | undefined;
-  const apiKeyConfigured = isValidGeminiApiKey(apiKey);
+  const apiKeyConfigured = serverKeyConfiguredCache || isValidGeminiApiKey(apiKey);
   const todayKey = getTodayCacheKey(workerId, role, division);
   const cachedQuestions = getCachedQuiz(workerId, role, division);
 
@@ -666,57 +759,44 @@ export async function forceRefreshDailyQuiz(
 ): Promise<QuizStatusMeta> {
   clearQuizCache();
 
-  const apiKey = await resolveGeminiApiKey();
-
-  if (!isValidGeminiApiKey(apiKey)) {
-    throw new Error(
-      'Gemini API Key belum dikonfigurasi. Masukkan API Key di Admin Console atau Supabase system_settings.'
-    );
-  }
-
   const candidateModels = await resolveCandidateModels();
-  const genAI = new GoogleGenerativeAI(apiKey!.trim());
+  const promptText = QUIZ_PROMPT(division, role, workerName, workerId);
 
   let lastErrorMsg = '';
+  try {
+    const { text, model: usedModel } = await generateTextWithProxyOrEnvFallback(
+      promptText,
+      candidateModels,
+      7000
+    );
 
-  for (const modelName of candidateModels) {
-    try {
-      const model = genAI.getGenerativeModel({ model: modelName });
-      const promptText = QUIZ_PROMPT(division, role, workerName, workerId);
+    const parsed: QuizQuestion[] = extractJsonFromAiResponse<QuizQuestion[]>(text);
 
-      const timeoutPromise = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error(`Timeout model ${modelName} (7s)`)), 7000)
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      const validated = parsed.filter(
+        (q) =>
+          q.question &&
+          Array.isArray(q.options) &&
+          q.options.length >= 2 &&
+          typeof q.correctAnswerIndex === 'number'
       );
-      const result: any = await Promise.race([model.generateContent(promptText), timeoutPromise]);
-      const text = result.response.text().trim();
 
-      const parsed: QuizQuestion[] = extractJsonFromAiResponse<QuizQuestion[]>(text);
-
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        const validated = parsed.filter(
-          (q) =>
-            q.question &&
-            Array.isArray(q.options) &&
-            q.options.length >= 2 &&
-            typeof q.correctAnswerIndex === 'number'
-        );
-
-        if (validated.length > 0) {
-          const perQuestionPoints = getPerQuestionPoints(validated.length);
-          const normalized = validated.map((q) => ({ ...q, pointsReward: perQuestionPoints }));
-          lastModelNameUsed = modelName;
-          setCachedQuiz(normalized, workerId, role, division);
-          saveQuizzesToSupabase(normalized, division, role);
-          return getQuizStatusMeta(workerId, role, division);
-        }
+      if (validated.length > 0) {
+        const perQuestionPoints = getPerQuestionPoints(validated.length);
+        const normalized = validated.map((q) => ({ ...q, pointsReward: perQuestionPoints }));
+        lastModelNameUsed = usedModel;
+        setCachedQuiz(normalized, workerId, role, division);
+        saveQuizzesToSupabase(normalized, division, role);
+        return getQuizStatusMeta(workerId, role, division);
       }
-    } catch (err: any) {
-      lastErrorMsg = err?.message || String(err);
     }
+    lastErrorMsg = 'Format JSON kuis tidak valid';
+  } catch (err: any) {
+    lastErrorMsg = err?.message || String(err);
   }
 
   throw new Error(
-    `API Gappy AI tidak merespon (${lastErrorMsg.slice(0, 80)}...). Kuis harian gagal dibuat.`
+    `API Gappy AI tidak merespon (${lastErrorMsg.slice(0, 120)}). Kuis harian gagal dibuat.`
   );
 }
 
@@ -815,13 +895,7 @@ export async function generateIncidentCapaCopilot(params: {
   };
 
   try {
-    const apiKey = await resolveGeminiApiKey();
-    if (!apiKey) {
-      return createDomainFallback();
-    }
-
-    const genAI = new GoogleGenerativeAI(apiKey.trim());
-    const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
+    const candidateModels = await resolveCandidateModels();
 
     const prompt = `Anda adalah Ahli K3 Senior (HSE Specialist & Lead Auditor ISO 45001 / SMK3) pada perusahaan logistik pergudangan FMCG (PT. Daya Anugrah Mulya).
 Lakukan investigasi terstruktur metode 5-Why Analysis dan Fishbone (4M+1E) untuk insiden operasional berikut:
@@ -853,12 +927,7 @@ Berikan jawaban HANYA dalam format JSON valid tanpa format markdown lain:
   "preventiveAction": "tindakan pencegahan jangka panjang"
 }`;
 
-    const timeoutPromise = new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error('AI Copilot Timeout (8s)')), 8000)
-    );
-
-    const result: any = await Promise.race([model.generateContent(prompt), timeoutPromise]);
-    const rawText = result.response.text().trim();
+    const { text: rawText } = await generateTextWithProxyOrEnvFallback(prompt, candidateModels, 8000);
     const parsed = extractJsonFromAiResponse<any>(rawText);
     if (parsed.why1 && parsed.why5 && parsed.rootCause && parsed.correctiveAction) {
       return {
@@ -895,12 +964,6 @@ export async function generateSopQuestionsFromPdfText(
     throw new Error('Teks di dalam PDF terlalu sedikit atau berbentuk hasil scan gambar sehingga tidak dapat diekstrak otomatis.');
   }
 
-  const apiKey = await resolveGeminiApiKey();
-  if (!apiKey) {
-    throw new Error('Gemini API Key belum dikonfigurasi di menu Aturan & Config System.');
-  }
-
-  const genAI = new GoogleGenerativeAI(apiKey);
   const candidateModels = await resolveCandidateModels();
   const prompt = `Anda adalah Trainer K3 & Operasional Logistik profesional.
 Buatkan tepat ${count} soal pilihan ganda (4 opsi A-D) dalam Bahasa Indonesia berdasarkan ISI DOKUMEN SOP berikut.
@@ -923,39 +986,27 @@ Aturan ketat:
 === TEKS DOKUMEN SOP ===
 ${cleanText.slice(0, 10000)}`;
 
-  let lastError: any = null;
-  for (const modelName of candidateModels) {
-    try {
-      const model = genAI.getGenerativeModel({ model: modelName });
-      const timeoutPromise = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('Timeout Gemini AI (18s)')), 18000)
-      );
-      const result: any = await Promise.race([model.generateContent(prompt), timeoutPromise]);
-      const rawText = result?.response?.text?.() || '';
-      const parsed = extractJsonFromAiResponse<any[]>(rawText);
-      if (!Array.isArray(parsed) || parsed.length === 0) {
-        throw new Error('Format respon AI tidak berupa daftar soal.');
-      }
-
-      const validQuestions: SopQuizQuestion[] = parsed
-        .filter((q) => q && typeof q.question === 'string' && Array.isArray(q.options) && q.options.length >= 4)
-        .slice(0, count)
-        .map((q, idx) => ({
-          id: `ai-sop-q-${Date.now()}-${idx + 1}`,
-          question: String(q.question).trim(),
-          options: q.options.slice(0, 4).map((o: any) => String(o).trim()),
-          correctAnswerIndex: Math.min(3, Math.max(0, Number(q.correctAnswerIndex) || 0)),
-          explanation: String(q.explanation || 'Sesuai standar dokumen SOP resmi.').trim(),
-        }));
-
-      if (validQuestions.length > 0) {
-        return validQuestions;
-      }
-    } catch (err) {
-      lastError = err;
-    }
+  const { text: rawText } = await generateTextWithProxyOrEnvFallback(prompt, candidateModels, 18000);
+  const parsed = extractJsonFromAiResponse<any[]>(rawText);
+  if (!Array.isArray(parsed) || parsed.length === 0) {
+    throw new Error('Format respon AI tidak berupa daftar soal.');
   }
 
-  throw new Error(lastError?.message || 'Gagal menghasilkan soal dari PDF melalui Gemini AI.');
+  const validQuestions: SopQuizQuestion[] = parsed
+    .filter((q) => q && typeof q.question === 'string' && Array.isArray(q.options) && q.options.length >= 4)
+    .slice(0, count)
+    .map((q, idx) => ({
+      id: `ai-sop-q-${Date.now()}-${idx + 1}`,
+      question: String(q.question).trim(),
+      options: q.options.slice(0, 4).map((o: any) => String(o).trim()),
+      correctAnswerIndex: Math.min(3, Math.max(0, Number(q.correctAnswerIndex) || 0)),
+      explanation: String(q.explanation || 'Sesuai standar dokumen SOP resmi.').trim(),
+    }));
+
+  if (validQuestions.length > 0) {
+    return validQuestions;
+  }
+
+  throw new Error('Gagal menghasilkan soal dari PDF melalui Gemini AI.');
 }
 

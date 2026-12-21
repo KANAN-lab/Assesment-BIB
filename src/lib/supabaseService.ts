@@ -1584,35 +1584,51 @@ export async function verifyOtpAndResetPassword(
     );
   }
 
-  // 2. Cari worker berdasarkan identifier/email
-  const worker = await findWorkerByIdentifier(cleanEmail);
+  // 2. Simpan password baru melalui RPC terverifikasi JWT Supabase Auth (SEC-03)
+  //    dengan fallback live-safe bila migration_phase6 belum dijalankan di DB.
+  const { data: rpcData, error: rpcErr } = await supabase.rpc('rpc_reset_password_via_auth_session', {
+    p_new_password: newPassword,
+  });
 
-  // 3. Simpan password baru di database pekerja
-  if (worker) {
-    const { error: updateDbErr } = await supabase
-      .from('workers')
-      .update({
-        password: newPassword,
-        must_change_password: false,
-      })
-      .eq('id', worker.id);
+  if (rpcErr) {
+    const rpcMsg = (rpcErr.message || '').toLowerCase();
+    const isRpcMissing =
+      rpcErr.code === '42883' ||
+      rpcErr.code === 'PGRST202' ||
+      rpcMsg.includes('rpc_reset_password_via_auth_session');
 
-    if (updateDbErr) {
-      throw new Error(`Gagal menyimpan password baru: ${updateDbErr.message}`);
+    if (!isRpcMissing) {
+      throw new Error(`Gagal menyimpan password baru: ${rpcErr.message}`);
     }
-  } else {
-    // Fallback update by email
-    const { error: updateDbErr } = await supabase
-      .from('workers')
-      .update({
-        password: newPassword,
-        must_change_password: false,
-      })
-      .eq('email', cleanEmail);
 
-    if (updateDbErr) {
-      throw new Error(`Gagal menyimpan password baru: ${updateDbErr.message}`);
+    const worker = await findWorkerByIdentifier(cleanEmail);
+    if (worker) {
+      const { error: updateDbErr } = await supabase
+        .from('workers')
+        .update({
+          password: newPassword,
+          must_change_password: false,
+        })
+        .eq('id', worker.id);
+
+      if (updateDbErr) {
+        throw new Error(`Gagal menyimpan password baru: ${updateDbErr.message}`);
+      }
+    } else {
+      const { error: updateDbErr } = await supabase
+        .from('workers')
+        .update({
+          password: newPassword,
+          must_change_password: false,
+        })
+        .eq('email', cleanEmail);
+
+      if (updateDbErr) {
+        throw new Error(`Gagal menyimpan password baru: ${updateDbErr.message}`);
+      }
     }
+  } else if (rpcData && typeof rpcData === 'object' && !(rpcData as any).ok) {
+    throw new Error((rpcData as any).error || 'Gagal menyimpan password baru.');
   }
 
   // 4. Update password di Supabase Auth user resmi jika ada session aktif
@@ -1952,6 +1968,40 @@ export async function updateWorkerPasswordAndEmail(
   newPassword: string,
   newEmail: string
 ): Promise<WorkerProfile> {
+  const token = AuthSessionService.getSessionToken();
+  const { data: rpcData, error: rpcError } = await supabase.rpc('rpc_change_worker_password', {
+    p_worker_id: workerId,
+    p_new_password: newPassword,
+    p_email: newEmail,
+    p_session_token: token,
+  });
+
+  const rpcMsg = String(rpcError?.message || '').toLowerCase();
+  const isRpcMissing = Boolean(
+    rpcError && (isRpcFunctionUnavailable(rpcError) || rpcMsg.includes('rpc_change_worker_password'))
+  );
+
+  if (!rpcError) {
+    const payload = rpcData as { ok?: boolean; worker?: WorkerRow; error?: string } | null;
+    if (payload?.ok === false) {
+      throw new Error(payload.error || 'Gagal memperbarui password dan email.');
+    }
+    if (payload?.ok && payload.worker) {
+      try {
+        await supabase.auth.updateUser({ password: newPassword, email: newEmail });
+      } catch (e) {
+        console.warn('[AuthUpdate] Supabase Auth update skipped or handled locally:', e);
+      }
+      return rowToWorkerProfile(payload.worker as WorkerRow);
+    }
+    throw new Error(payload?.error || 'Gagal memperbarui password dan email.');
+  }
+
+  if (!isRpcMissing) {
+    throw new Error(`Gagal memperbarui password dan email: ${rpcError.message}`);
+  }
+
+  // Fallback live-safe (0% downtime sebelum SQL Phase 6 dijalankan)
   const { data, error } = await supabase
     .from('workers')
     .update({
@@ -2944,6 +2994,38 @@ export async function batchImportWorkers(
       const cleanName = p.name.trim();
       if (!cleanEmpId || !cleanName) continue;
 
+      const { data: existingWorker, error: lookupErr } = await supabase
+        .from('workers')
+        .select('id')
+        .eq('employee_id', cleanEmpId)
+        .maybeSingle();
+
+      if (lookupErr) {
+        failedCount++;
+        errors.push(`${cleanName} (${cleanEmpId}): ${lookupErr.message}`);
+        continue;
+      }
+
+      if (existingWorker) {
+        // Hanya perbarui metadata non-password agar tidak menimpa password/poin existing
+        // maupun memicu trigger blokir UPDATE kolom password (SEC-03).
+        const { error } = await supabase
+          .from('workers')
+          .update({
+            name: cleanName,
+            role: p.role,
+            division: p.division,
+          })
+          .eq('id', existingWorker.id);
+        if (error) {
+          failedCount++;
+          errors.push(`${cleanName} (${cleanEmpId}): ${error.message}`);
+        } else {
+          successCount++;
+        }
+        continue;
+      }
+
       const workerId = `w-${cleanEmpId.replace(/\s+/g, '')}`;
       const avatarUrl = `https://ui-avatars.com/api/?name=${encodeURIComponent(cleanName)}&background=0D9488&color=fff&bold=true`;
 
@@ -2970,7 +3052,7 @@ export async function batchImportWorkers(
         status: 'active',
       };
 
-      const { error } = await supabase.from('workers').upsert(row, { onConflict: 'employee_id' });
+      const { error } = await supabase.from('workers').insert(row);
       if (error) {
         failedCount++;
         errors.push(`${cleanName} (${cleanEmpId}): ${error.message}`);
@@ -3428,16 +3510,39 @@ export async function resetAdminPassword(
     throw new Error('Data administrator tidak ditemukan.');
   }
 
-  const { error: updateErr } = await supabase
-    .from('workers')
-    .update({
-      password: newTempPassword,
-      must_change_password: true,
-    })
-    .eq('id', adminWorkerId);
+  const adminToken = AuthSessionService.getSessionToken();
+  const { data: rpcData, error: rpcError } = await supabase.rpc('rpc_admin_set_worker_password', {
+    p_admin_token: adminToken,
+    p_target_worker_id: adminWorkerId,
+    p_new_password: newTempPassword,
+    p_must_change: true,
+  });
 
-  if (updateErr) {
-    throw new Error(`Gagal mereset password: ${updateErr.message}`);
+  const rpcMsg = String(rpcError?.message || '').toLowerCase();
+  const isRpcMissing = Boolean(
+    rpcError && (isRpcFunctionUnavailable(rpcError) || rpcMsg.includes('rpc_admin_set_worker_password'))
+  );
+
+  if (!rpcError) {
+    const payload = rpcData as { ok?: boolean; error?: string } | null;
+    if (!payload?.ok) {
+      throw new Error(payload?.error || 'Gagal mereset password.');
+    }
+  } else if (isRpcMissing) {
+    // Fallback live-safe (0% downtime sebelum SQL Phase 6 dijalankan)
+    const { error: updateErr } = await supabase
+      .from('workers')
+      .update({
+        password: newTempPassword,
+        must_change_password: true,
+      })
+      .eq('id', adminWorkerId);
+
+    if (updateErr) {
+      throw new Error(`Gagal mereset password: ${updateErr.message}`);
+    }
+  } else {
+    throw new Error(`Gagal mereset password: ${rpcError.message}`);
   }
 
   // Audit log

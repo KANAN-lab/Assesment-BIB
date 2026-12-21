@@ -1,4 +1,5 @@
 import { supabase } from './supabaseClient';
+import { AuthSessionService } from './authSessionService';
 
 /**
  * Layanan "Data & Pemeliharaan" (Backup / Reset / Pulihkan nilai).
@@ -83,24 +84,59 @@ export interface MaintResult {
 
 const GENERIC_ERROR = 'Terjadi kesalahan. Pastikan migrasi SQL "Data & Pemeliharaan" sudah dijalankan.';
 
+function isMissingSignatureError(error: any): boolean {
+  if (!error) return false;
+  const code = String(error.code || '');
+  const msg = String(error.message || '').toLowerCase();
+  const details = String(error.details || '').toLowerCase();
+  return (
+    code === '42883' ||
+    code === 'PGRST202' ||
+    msg.includes('could not find the function') ||
+    details.includes('could not find the function')
+  );
+}
+
 export class DataMaintenanceService {
   static async listBackups(): Promise<BackupMeta[]> {
-    const { data, error } = await supabase.rpc('maint_list_backups');
+    const token = AuthSessionService.getSessionToken();
+    let { data, error } = await supabase.rpc('maint_list_backups', {
+      p_session_token: token,
+    });
+    if (error && isMissingSignatureError(error)) {
+      ({ data, error } = await supabase.rpc('maint_list_backups'));
+    }
     if (error) throw new Error(error.message || GENERIC_ERROR);
     return (data as BackupMeta[]) || [];
   }
 
   static async listLog(limit = 15): Promise<MaintLogEntry[]> {
-    const { data, error } = await supabase.rpc('maint_list_log', { p_limit: limit });
+    const token = AuthSessionService.getSessionToken();
+    let { data, error } = await supabase.rpc('maint_list_log', {
+      p_limit: limit,
+      p_session_token: token,
+    });
+    if (error && isMissingSignatureError(error)) {
+      ({ data, error } = await supabase.rpc('maint_list_log', { p_limit: limit }));
+    }
     if (error) throw new Error(error.message || GENERIC_ERROR);
     return (data as MaintLogEntry[]) || [];
   }
 
   static async createBackup(actor: string, label?: string): Promise<MaintResult> {
-    const { data, error } = await supabase.rpc('maint_create_backup', {
+    const token = AuthSessionService.getSessionToken();
+    const cleanLabel = label?.trim() || null;
+    let { data, error } = await supabase.rpc('maint_create_backup', {
       p_actor: actor,
-      p_label: label?.trim() || null,
+      p_label: cleanLabel,
+      p_session_token: token,
     });
+    if (error && isMissingSignatureError(error)) {
+      ({ data, error } = await supabase.rpc('maint_create_backup', {
+        p_actor: actor,
+        p_label: cleanLabel,
+      }));
+    }
     if (error) return { ok: false, error: error.message || GENERIC_ERROR };
     return data as MaintResult;
   }
@@ -113,13 +149,16 @@ export class DataMaintenanceService {
     backupId?: string | null;
     reason?: string;
   }): Promise<{ ok: boolean; error?: string; maskedTo?: string; expiresInSec?: number }> {
+    const token = AuthSessionService.getSessionToken();
     const { data, error } = await supabase.functions.invoke('send-maintenance-otp', {
+      headers: token ? { 'x-session-token': token } : undefined,
       body: {
         action: params.action,
         workerIds: params.workerIds,
         parts: params.parts,
         backupId: params.backupId ?? null,
         reason: params.reason?.trim() || undefined,
+        sessionToken: token || undefined,
       },
     });
     if (error) {
@@ -278,9 +317,16 @@ export class DataMaintenanceService {
 
   /** Kunci kembali Audit Backdate seketika tanpa OTP (tindakan defensif). */
   static async lockBackdate(actor: string): Promise<MaintResult> {
-    const { data, error } = await supabase.rpc('maint_lock_backdate', {
+    const token = AuthSessionService.getSessionToken();
+    let { data, error } = await supabase.rpc('maint_lock_backdate', {
       p_actor: actor,
+      p_session_token: token,
     });
+    if (error && isMissingSignatureError(error)) {
+      ({ data, error } = await supabase.rpc('maint_lock_backdate', {
+        p_actor: actor,
+      }));
+    }
     if (error) {
       return {
         ok: false,
@@ -296,7 +342,14 @@ export class DataMaintenanceService {
 
   /** Unduh CSV ringkasan nilai pekerja dari satu backup. */
   static async downloadBackupCsv(backupId: string): Promise<void> {
-    const { data, error } = await supabase.rpc('maint_get_backup', { p_id: backupId });
+    const token = AuthSessionService.getSessionToken();
+    let { data, error } = await supabase.rpc('maint_get_backup', {
+      p_id: backupId,
+      p_session_token: token,
+    });
+    if (error && isMissingSignatureError(error)) {
+      ({ data, error } = await supabase.rpc('maint_get_backup', { p_id: backupId }));
+    }
     if (error || !data) throw new Error(error?.message || 'Backup tidak ditemukan.');
 
     const rows: any[] = data.payload?.workers || [];
