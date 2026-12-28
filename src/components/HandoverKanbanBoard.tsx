@@ -7,12 +7,9 @@ import {
   RefreshCw,
   ArrowRight,
   ArrowLeft,
-  Filter,
   Archive,
-  Calendar,
   Sparkles,
   SearchCheck,
-  Package,
   CheckSquare,
   Trash2,
   ShieldAlert,
@@ -20,18 +17,27 @@ import {
   Settings2,
   ClipboardList,
   Loader2,
-  Check
+  Check,
+  Users,
+  Building2,
+  UserCheck,
+  Globe2,
 } from 'lucide-react';
 import { HandoverManager } from '../lib/handoverService';
 import { ShiftHandoverEntity, HandoverStatus, HandoverCategory } from '../types/handover';
+import { WorkerProfile } from '../types/assessment';
 import { ShiftHandoverManager } from '../domain/ShiftHandoverManager';
 import { RoleEntity } from '../domain/RoleEntity';
 import { SwalService } from '../domain/SwalService';
+import { fetchAllWorkers } from '../lib/supabaseService';
+import { HandoverReadersModal } from './HandoverReadersModal';
 
 interface HandoverKanbanBoardProps {
   currentWorkerId?: string;
   currentWorkerName?: string;
   currentWorkerRole?: string;
+  currentWorkerDivision?: string;
+  allWorkers?: WorkerProfile[];
   onHandoverAcknowledged?: (handoverId: string) => void;
 }
 
@@ -39,14 +45,23 @@ export function HandoverKanbanBoard({
   currentWorkerId,
   currentWorkerName,
   currentWorkerRole,
+  currentWorkerDivision,
+  allWorkers,
   onHandoverAcknowledged,
 }: HandoverKanbanBoardProps = {}) {
   const [handovers, setHandovers] = useState<ShiftHandoverEntity[]>([]);
+  const [fallbackWorkers, setFallbackWorkers] = useState<WorkerProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeMobileTab, setActiveMobileTab] = useState<HandoverStatus>('Tertunda');
   const [showArchived, setShowArchived] = useState(false); // false = 24h filter for 'Selesai'
   const [acknowledgingId, setAcknowledgingId] = useState<string | null>(null);
   const [columnLimits, setColumnLimits] = useState<Record<string, number>>({});
+  const [selectedAuditHandoverId, setSelectedAuditHandoverId] = useState<string | null>(null);
+
+  const effectiveWorkers = useMemo(
+    () => (allWorkers && allWorkers.length > 0 ? allWorkers : fallbackWorkers),
+    [allWorkers, fallbackWorkers]
+  );
 
   const isManagementUser = useMemo(() => {
     if (!currentWorkerRole) return false;
@@ -58,7 +73,7 @@ export function HandoverKanbanBoard({
       setLoading(true);
       const data = await HandoverManager.getHandoverHistory(100);
       setHandovers(data);
-      // Deteksi dan auto-eskalasi handover yang tertunda > 90 menit ke Supervisor
+      // Deteksi dan auto-eskalasi handover yang belum dibaca siapa pun > 90 menit ke Supervisor
       ShiftHandoverManager.checkAndEscalateOverdue(data);
     } catch (err) {
       console.error('Failed to load handovers', err);
@@ -80,27 +95,50 @@ export function HandoverKanbanBoard({
     };
   }, []);
 
+  // Fallback jika parent tidak meneruskan allWorkers agar perhitungan target & belum baca tetap akurat
+  useEffect(() => {
+    if (allWorkers && allWorkers.length > 0) return;
+    fetchAllWorkers()
+      .then((list) => setFallbackWorkers(list))
+      .catch(() => {});
+  }, [allWorkers]);
+
   const canQuickAcknowledge = (item: ShiftHandoverEntity): boolean => {
-    if (item.acknowledged_at || !currentWorkerId) return false;
+    if (!currentWorkerId) return false;
     // Pembuat catatan tidak boleh mengonfirmasi serah terimanya sendiri
     if (item.author_id === currentWorkerId) return false;
-    // Penerima yang ditunjuk langsung
-    if (item.next_supervisor_id === currentWorkerId) return true;
-    // Serah terima shift umum (tanpa penerima spesifik)
-    if (!item.next_supervisor_id) return true;
-    // Pengawas / Manajemen lintas shift (cover supervisor yang absen atau eskalasi overdue)
+    // Jika pekerja ini sudah tercatat membaca, tombol tidak perlu muncul lagi
+    if (ShiftHandoverManager.hasWorkerRead(item, currentWorkerId)) return false;
+
+    const inTarget = ShiftHandoverManager.isWorkerInTarget(item, {
+      id: currentWorkerId,
+      division: currentWorkerDivision,
+      role: currentWorkerRole,
+      status: 'active',
+    });
+
+    if (inTarget) return true;
+    // Pengawas / Manajemen lintas divisi/shift tetap dapat mengonfirmasi (supervisi / cover shift)
     return isManagementUser;
   };
 
   const handleQuickAcknowledge = async (item: ShiftHandoverEntity) => {
     if (!currentWorkerId || acknowledgingId === item.id) return;
 
-    // Jika serah terima ditujukan ke pengawas lain, minta konfirmasi singkat sebelum cover
-    if (item.next_supervisor_id && item.next_supervisor_id !== currentWorkerId) {
+    const isDirectTarget = ShiftHandoverManager.isWorkerInTarget(item, {
+      id: currentWorkerId,
+      division: currentWorkerDivision,
+      role: currentWorkerRole,
+      status: 'active',
+    });
+    const scope = ShiftHandoverManager.resolveTargetScope(item);
+
+    // Jika serah terima ditujukan khusus ke orang lain dan user ini melakukan cover/supervisi
+    if (scope === 'specific' && !isDirectTarget) {
       const confirmed = await SwalService.confirm({
-        title: 'Konfirmasi Terima (Cover Pengawas)?',
-        text: `Catatan shift ${item.shift_type} (${item.handover_category}) ini ditujukan ke pengawas spesifik lain. Konfirmasi penerimaan atas nama Anda (${currentWorkerName || 'Pengawas'})?`,
-        confirmButtonText: 'Ya, Konfirmasi Terima',
+        title: 'Konfirmasi Baca (Supervisi / Cover)?',
+        text: `Catatan shift ${item.shift_type} (${item.handover_category}) ini ditujukan ke penerima spesifik lain. Catat konfirmasi pembacaan atas nama Anda (${currentWorkerName || 'Pengawas'})?`,
+        confirmButtonText: 'Ya, Konfirmasi Baca',
         isDestructive: false,
       });
       if (!confirmed) return;
@@ -109,18 +147,33 @@ export function HandoverKanbanBoard({
     setAcknowledgingId(item.id);
     const optimisticAt = new Date().toISOString();
 
-    // Optimistic UI update
+    // Optimistic UI update (append ke daftar reads; pertahankan pembaca pertama di kolom legacy)
     setHandovers((prev) =>
-      prev.map((h) =>
-        h.id === item.id
-          ? {
-              ...h,
-              acknowledged_at: optimisticAt,
-              acknowledged_by: currentWorkerId,
-              acknowledged_by_name: currentWorkerName || 'Anda',
-            }
-          : h
-      )
+      prev.map((h) => {
+        if (h.id !== item.id) return h;
+        const existingReads = ShiftHandoverManager.getNormalizedReads(h);
+        const alreadyInReads = existingReads.some((r) => r.worker_id === currentWorkerId);
+        const updatedReads = alreadyInReads
+          ? existingReads
+          : [
+              ...existingReads,
+              {
+                handover_id: h.id,
+                worker_id: currentWorkerId,
+                read_at: optimisticAt,
+                worker_name: currentWorkerName || 'Anda',
+                worker_role: currentWorkerRole,
+                worker_division: currentWorkerDivision,
+              },
+            ];
+        return {
+          ...h,
+          acknowledged_at: h.acknowledged_at || optimisticAt,
+          acknowledged_by: h.acknowledged_by || currentWorkerId,
+          acknowledged_by_name: h.acknowledged_by_name || currentWorkerName || 'Anda',
+          reads: updatedReads,
+        };
+      })
     );
 
     try {
@@ -128,7 +181,6 @@ export function HandoverKanbanBoard({
       onHandoverAcknowledged?.(item.id);
     } catch (err: any) {
       console.error('Failed to quick acknowledge handover:', err);
-      // Revert optimistic update on failure
       fetchHandovers();
       await SwalService.error(
         'Gagal Konfirmasi Serah Terima',
@@ -147,6 +199,11 @@ export function HandoverKanbanBoard({
   const overdueCount = useMemo(() => {
     return handovers.filter((h) => ShiftHandoverManager.isOverdue(h)).length;
   }, [handovers]);
+
+  const selectedAuditHandover = useMemo(
+    () => (selectedAuditHandoverId ? handovers.find((h) => h.id === selectedAuditHandoverId) || null : null),
+    [handovers, selectedAuditHandoverId]
+  );
 
   // Handle Drag and Drop for Desktop
   const handleDragStart = (e: React.DragEvent, id: string) => {
@@ -172,10 +229,7 @@ export function HandoverKanbanBoard({
       return;
     }
 
-    // Optimistic update
-    setHandovers((prev) =>
-      prev.map((h) => (h.id === id ? { ...h, status: newStatus } : h))
-    );
+    setHandovers((prev) => prev.map((h) => (h.id === id ? { ...h, status: newStatus } : h)));
 
     try {
       await HandoverManager.updateHandoverStatus(id, newStatus);
@@ -192,6 +246,7 @@ export function HandoverKanbanBoard({
       case 'Operasional & Target':
         return <SearchCheck className="w-3.5 h-3.5 text-amber-400" />;
       case 'Kebersihan & 5R':
+      case 'Kebersihan & 5S':
         return <Sparkles className="w-3.5 h-3.5 text-emerald-400" />;
       case 'Administrasi & Dokumen':
         return <CheckSquare className="w-3.5 h-3.5 text-purple-400" />;
@@ -207,6 +262,18 @@ export function HandoverKanbanBoard({
   const renderCard = (item: ShiftHandoverEntity) => {
     const isOverdue = ShiftHandoverManager.isOverdue(item);
     const elapsedMinutes = ShiftHandoverManager.getElapsedMinutes(item.created_at);
+    const audit = ShiftHandoverManager.getReadAuditSummary(item, effectiveWorkers);
+    const currentUserHasRead = ShiftHandoverManager.hasWorkerRead(item, currentWorkerId);
+
+    const ScopeIcon =
+      audit.targetScope === 'division'
+        ? Building2
+        : audit.targetScope === 'specific'
+        ? UserCheck
+        : Globe2;
+
+    const firstReaderName = audit.readers[0]?.worker_name;
+    const extraReaders = Math.max(0, audit.totalReadCount - 1);
 
     return (
       <div
@@ -221,26 +288,30 @@ export function HandoverKanbanBoard({
       >
         <div>
           {/* Header Card: Author & Timestamp */}
-          <div className="flex justify-between items-start mb-2.5">
-            <div className="flex items-center gap-2">
-              <img loading="lazy" decoding="async"
+          <div className="flex justify-between items-start mb-2.5 gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <img
+                loading="lazy"
+                decoding="async"
                 src={item.author_avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${item.author_id}`}
                 alt="Author"
-                className="w-7 h-7 rounded-full bg-zinc-800 border border-zinc-700 object-cover"
+                className="w-7 h-7 rounded-full bg-zinc-800 border border-zinc-700 object-cover shrink-0"
               />
-              <div>
-                <p className="text-xs font-bold text-zinc-200 leading-tight">{item.author_name || 'Staff'}</p>
-                <p className="text-[10px] text-zinc-500">Shift {item.shift_type}</p>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-zinc-200 leading-tight truncate">{item.author_name || 'Staff'}</p>
+                <p className="text-[10px] text-zinc-400">Shift {item.shift_type}</p>
               </div>
             </div>
-            <div className="flex items-center gap-1.5 flex-wrap justify-end">
+            <div className="flex items-center gap-1.5 flex-wrap justify-end shrink-0">
               {isOverdue && (
                 <span
                   className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-500/20 text-rose-300 border border-rose-500/50 animate-pulse"
-                  title={`Serah terima belum dikonfirmasi selama ${Math.floor(elapsedMinutes / 60)} jam ${elapsedMinutes % 60} menit`}
+                  title={`Serah terima belum dikonfirmasi siapa pun selama ${Math.floor(elapsedMinutes / 60)} jam ${elapsedMinutes % 60} menit`}
                 >
                   <AlertTriangle className="w-3 h-3 text-rose-400 shrink-0" />
-                  <span>OVERDUE {Math.floor(elapsedMinutes / 60)}j {elapsedMinutes % 60}m</span>
+                  <span>
+                    OVERDUE {Math.floor(elapsedMinutes / 60)}j {elapsedMinutes % 60}m
+                  </span>
                 </span>
               )}
               <span className="text-[10px] font-medium text-zinc-400 bg-zinc-800/80 px-2 py-0.5 rounded-full border border-zinc-700/50">
@@ -249,7 +320,7 @@ export function HandoverKanbanBoard({
             </div>
           </div>
 
-          {/* Badges: Category & Condition Status */}
+          {/* Badges: Category, Condition & Target Scope */}
           <div className="flex flex-wrap items-center gap-1.5 mb-2.5">
             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[11px] font-bold bg-zinc-800 text-zinc-200 border border-zinc-700">
               {getCategoryIcon(item.handover_category)}
@@ -257,14 +328,23 @@ export function HandoverKanbanBoard({
             </span>
 
             <span
-              className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border ${item.condition_status === 'Aman'
+              className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border ${
+                item.condition_status === 'Aman'
                   ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
                   : item.condition_status === 'Perlu Perhatian'
-                    ? 'bg-amber-500/10 text-amber-400 border-amber-500/20'
-                    : 'bg-rose-500/10 text-rose-400 border-rose-500/20'
-                }`}
+                  ? 'bg-amber-500/10 text-amber-400 border-amber-500/20'
+                  : 'bg-rose-500/10 text-rose-400 border-rose-500/20'
+              }`}
             >
               {item.condition_status}
+            </span>
+
+            <span
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold bg-indigo-500/10 text-indigo-300 border border-indigo-500/25"
+              title={`Target penerima: ${audit.targetLabel}`}
+            >
+              <ScopeIcon className="w-3 h-3 shrink-0" />
+              <span className="truncate max-w-[130px]">{audit.targetLabel}</span>
             </span>
           </div>
 
@@ -276,32 +356,56 @@ export function HandoverKanbanBoard({
           </div>
         </div>
 
-        {/* Card Footer: Acknowledged Status & Quick Move Buttons */}
+        {/* Card Footer: Multi-Reader Audit Pill & Quick Move Buttons */}
         <div className="pt-2.5 border-t border-zinc-800/80 flex flex-col gap-2">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            {/* Read indicator */}
-            <div className="flex items-center gap-1.5 text-[11px] min-w-0">
-              {item.acknowledged_at ? (
-                <span className="inline-flex items-center gap-1 text-emerald-400 font-medium truncate">
-                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">Dibaca: {item.acknowledged_by_name || 'Rekan'}</span>
-                </span>
+            {/* Multi-Reader Audit Trigger Button */}
+            <button
+              type="button"
+              onClick={() => setSelectedAuditHandoverId(item.id)}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition text-left max-w-full hover:brightness-110 active:scale-[0.98] ${
+                audit.isFullyRead
+                  ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
+                  : audit.totalReadCount > 0
+                  ? 'bg-amber-500/10 text-amber-300 border-amber-500/30'
+                  : isOverdue
+                  ? 'bg-rose-500/15 text-rose-300 border-rose-500/40 animate-pulse'
+                  : 'bg-zinc-800/80 text-zinc-400 border-zinc-700/80 hover:text-zinc-200'
+              }`}
+              title="Klik untuk melihat detail siapa yang sudah & belum membaca (Audit Pembaca)"
+            >
+              {audit.totalReadCount > 0 ? (
+                <>
+                  <Users className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">
+                    {audit.targetCount > 0
+                      ? `Dibaca ${audit.targetReadCount}/${audit.targetCount}`
+                      : `Dibaca ${audit.totalReadCount} orang`}
+                    {firstReaderName
+                      ? ` · ${firstReaderName}${extraReaders > 0 ? ` +${extraReaders}` : ''}`
+                      : ''}
+                  </span>
+                </>
               ) : isOverdue ? (
-                <span className="inline-flex items-center gap-1 text-rose-400 font-bold animate-pulse">
+                <>
                   <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                  <span>Belum Dikonfirmasi (&gt; 90 Menit)</span>
-                </span>
+                  <span className="truncate">
+                    Belum Dibaca (0/{audit.targetCount || '?'})
+                  </span>
+                </>
               ) : (
-                <span className="inline-flex items-center gap-1 text-zinc-500 font-medium">
+                <>
                   <Clock className="w-3.5 h-3.5 shrink-0" />
-                  <span>Belum dikonfirmasi</span>
-                </span>
+                  <span className="truncate">
+                    Belum dibaca{audit.targetCount > 0 ? ` (0/${audit.targetCount})` : ''}
+                  </span>
+                </>
               )}
-            </div>
+            </button>
 
-            {/* Quick Move Action Buttons (Crucial for Mobile & Fast Desktop Workflow) */}
+            {/* Quick Acknowledge & Move Action Buttons */}
             <div className="flex items-center gap-1.5 self-end sm:self-auto flex-wrap justify-end">
-              {canQuickAcknowledge(item) && (
+              {canQuickAcknowledge(item) ? (
                 <button
                   type="button"
                   onClick={() => handleQuickAcknowledge(item)}
@@ -311,20 +415,21 @@ export function HandoverKanbanBoard({
                       ? 'bg-rose-600 hover:bg-rose-500 text-white border-rose-400/50 shadow-md shadow-rose-950/50'
                       : 'bg-cyan-600/20 hover:bg-cyan-600/30 text-cyan-300 border-cyan-500/40'
                   }`}
-                  title={
-                    item.next_supervisor_id && item.next_supervisor_id !== currentWorkerId
-                      ? 'Konfirmasi terima sebagai pengawas pengganti (cover shift)'
-                      : 'Konfirmasi bahwa catatan serah terima shift ini telah dibaca dan diterima'
-                  }
+                  title="Konfirmasi bahwa Anda telah membaca & memahami catatan serah terima ini"
                 >
                   {acknowledgingId === item.id ? (
                     <Loader2 className="w-3 h-3 animate-spin" />
                   ) : (
                     <Check className="w-3 h-3" />
                   )}
-                  <span>{acknowledgingId === item.id ? 'Menyimpan...' : 'Konfirmasi Terima'}</span>
+                  <span>{acknowledgingId === item.id ? 'Menyimpan...' : 'Konfirmasi Baca'}</span>
                 </button>
-              )}
+              ) : currentUserHasRead && item.author_id !== currentWorkerId ? (
+                <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                  <CheckCircle2 className="w-3 h-3" />
+                  <span>Anda Sudah Baca</span>
+                </span>
+              ) : null}
 
               {item.status === 'Tertunda' && (
                 <button
@@ -396,7 +501,7 @@ export function HandoverKanbanBoard({
       status: 'Tertunda',
       icon: <AlertCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-rose-400 shrink-0" />,
       colorClass: 'bg-rose-950/20 border-rose-900/30',
-      badgeClass: 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+      badgeClass: 'bg-rose-500/20 text-rose-300 border border-rose-500/30',
     },
     {
       title: 'Sedang Diproses',
@@ -404,7 +509,7 @@ export function HandoverKanbanBoard({
       status: 'Proses',
       icon: <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 shrink-0" />,
       colorClass: 'bg-amber-950/20 border-amber-900/30',
-      badgeClass: 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+      badgeClass: 'bg-amber-500/20 text-amber-300 border border-amber-500/30',
     },
     {
       title: 'Selesai',
@@ -412,8 +517,8 @@ export function HandoverKanbanBoard({
       status: 'Selesai',
       icon: <CheckCircle2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400 shrink-0" />,
       colorClass: 'bg-emerald-950/20 border-emerald-900/30',
-      badgeClass: 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-    }
+      badgeClass: 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30',
+    },
   ];
 
   return (
@@ -428,7 +533,7 @@ export function HandoverKanbanBoard({
                 <span>Papan Serah Terima Shift</span>
               </h2>
               <span className="bg-indigo-500/20 text-indigo-300 text-[10px] font-black px-2 py-0.5 rounded-full border border-indigo-500/30">
-                Tim Lapangan
+                Multi-Pembaca
               </span>
               {overdueCount > 0 && (
                 <span
@@ -441,7 +546,7 @@ export function HandoverKanbanBoard({
               )}
             </div>
             <p className="text-xs text-zinc-400 mt-0.5">
-              Pantau dan tindak lanjuti catatan serah terima operasional, 5R, & MHE secara transparan.
+              Pantau catatan shift & klik indikator pembaca di kartu untuk audit siapa yang sudah/belum membaca.
             </p>
           </div>
 
@@ -539,8 +644,9 @@ export function HandoverKanbanBoard({
               key={col.status}
               onDragOver={handleDragOver}
               onDrop={(e) => handleDrop(e, col.status)}
-              className={`${isMobileVisible ? 'flex' : 'hidden md:flex'
-                } flex-col bg-zinc-900/40 rounded-2xl border border-zinc-800/60 overflow-hidden min-h-[380px] max-h-[580px]`}
+              className={`${
+                isMobileVisible ? 'flex' : 'hidden md:flex'
+              } flex-col bg-zinc-900/40 rounded-2xl border border-zinc-800/60 overflow-hidden min-h-[380px] max-h-[580px]`}
             >
               {/* Column Header */}
               <div className={`p-3.5 border-b border-zinc-800 flex items-center justify-between ${col.colorClass}`}>
@@ -563,9 +669,7 @@ export function HandoverKanbanBoard({
                       {items.length > limit && (
                         <button
                           type="button"
-                          onClick={() =>
-                            setColumnLimits((prev) => ({ ...prev, [col.status]: limit + 10 }))
-                          }
+                          onClick={() => setColumnLimits((prev) => ({ ...prev, [col.status]: limit + 10 }))}
                           className="w-full py-2 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-[11px] font-bold text-zinc-300 transition"
                         >
                           Muat +10 lainnya (sisa {items.length - limit})
@@ -579,7 +683,9 @@ export function HandoverKanbanBoard({
                   <div className="h-full flex flex-col items-center justify-center text-zinc-600 space-y-2 py-12 opacity-60">
                     <CheckCircle2 className="w-8 h-8 text-zinc-700" />
                     <p className="text-xs font-medium">Tidak ada tugas di kolom ini</p>
-                    <p className="text-[10px] hidden md:block">Tarik (Drag) kartu ke sini atau gunakan tombol aksi</p>
+                    <p className="text-[10px] hidden md:block">
+                      Tarik (Drag) kartu ke sini atau gunakan tombol aksi
+                    </p>
                   </div>
                 )}
               </div>
@@ -594,8 +700,18 @@ export function HandoverKanbanBoard({
           <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
           <span>Tugas yang diselesaikan lebih dari 24 jam otomatis dirapikan ke arsip.</span>
         </span>
-        <span>Drag & drop aktif di PC • Tombol aksi instan di Mobile</span>
+        <span>Klik badge pembaca untuk audit lengkap • Drag & drop aktif di PC</span>
       </div>
+
+      {/* Modal Audit Pembaca */}
+      {selectedAuditHandover && (
+        <HandoverReadersModal
+          handover={selectedAuditHandover}
+          allWorkers={effectiveWorkers}
+          canSendReminder={isManagementUser}
+          onClose={() => setSelectedAuditHandoverId(null)}
+        />
+      )}
     </div>
   );
 }

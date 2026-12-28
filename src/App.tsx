@@ -297,7 +297,11 @@ export const App: React.FC = () => {
       fetchAnnouncements(true).then(setAnnouncements).catch(() => {});
       fetchWorkerBadges(effectiveWorker.id).then(setWorkerBadges).catch(() => {});
       fetchAllBadges().then(setAllBadges).catch(() => {});
-      HandoverManager.getUnacknowledgedHandovers(effectiveWorker.id).then(setUnacknowledgedHandovers).catch(() => {});
+      HandoverManager.getUnacknowledgedHandovers(
+        effectiveWorker.id,
+        effectiveWorker.division,
+        effectiveWorker.role
+      ).then(setUnacknowledgedHandovers).catch(() => {});
 
       // Log login activity dengan deduplikasi sesi & 30-menit cooldown (Skema 1 & 2)
       const sessionKey = `bib_login_logged_${effectiveWorker.id}`;
@@ -1908,6 +1912,8 @@ export const App: React.FC = () => {
                   currentWorkerId={currentWorker.id}
                   currentWorkerName={currentWorker.name}
                   currentWorkerRole={currentWorker.role}
+                  currentWorkerDivision={currentWorker.division}
+                  allWorkers={allWorkers}
                   onHandoverAcknowledged={(handoverId) => {
                     setUnacknowledgedHandovers((prev) => prev.filter((h) => h.id !== handoverId));
                   }}
@@ -2264,6 +2270,7 @@ export const App: React.FC = () => {
             isOpen={showShiftHandoverModal}
             onClose={handleCloseShiftHandoverModal}
             currentWorkerId={currentWorker.id}
+            currentWorkerDivision={currentWorker.division}
             initialWorkers={allWorkers}
           />
         )}
