@@ -42,6 +42,7 @@ import {
 import { KaizenService } from '../lib/kaizenService';
 import { fetchIncidentReports, fetchRedemptionHistory } from '../lib/supabaseService';
 import { HandoverManager } from '../lib/handoverService';
+import { ShiftHandoverManager } from '../domain/ShiftHandoverManager';
 import { KudoService } from '../lib/kudoService';
 import {
   DisciplinaryService,
@@ -605,7 +606,9 @@ export function WorkerHistoryCenterModal({
         setDisciplinaryActions(data);
       } else if (activeTab === 'handovers') {
         const data = await HandoverManager.getHandoverHistory(50);
-        setHandovers(data.filter(h => h.author_id === workerId || h.acknowledged_by === workerId));
+        setHandovers(
+          data.filter((h) => h.author_id === workerId || ShiftHandoverManager.hasWorkerRead(h, workerId))
+        );
       } else if (activeTab === 'kudos') {
         const data = await KudoService.getRecentKudos(50);
         setKudos(data.filter(k => k.sender_id === workerId || k.receiver_id === workerId));
@@ -1795,21 +1798,30 @@ export function WorkerHistoryCenterModal({
                     </div>
                   ) : (
                     <>
-                      {paginateList(handovers).map((h) => (
-                      <div key={h.id} className="bg-zinc-900/70 border border-zinc-800 rounded-2xl p-4 space-y-2">
-                        <div className="flex justify-between items-start">
-                          <div>
-                            <span className="text-[10px] text-indigo-400 font-bold block">
-                              Shift {h.shift_type} · {h.handover_category}
+                      {paginateList(handovers).map((h) => {
+                        const readersCount = ShiftHandoverManager.getNormalizedReads(h).length;
+                        return (
+                        <div key={h.id} className="bg-zinc-900/70 border border-zinc-800 rounded-2xl p-4 space-y-2">
+                          <div className="flex justify-between items-start gap-2">
+                            <div>
+                              <span className="text-[10px] text-indigo-400 font-bold block">
+                                Shift {h.shift_type} · {h.handover_category}
+                              </span>
+                              <p className="text-xs text-zinc-200 mt-1 whitespace-pre-wrap">{h.notes}</p>
+                            </div>
+                            <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-zinc-800 text-zinc-400 border border-zinc-700 shrink-0">
+                              {h.status}
                             </span>
-                            <p className="text-xs text-zinc-200 mt-1 whitespace-pre-wrap">{h.notes}</p>
                           </div>
-                          <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-zinc-800 text-zinc-400 border border-zinc-700">
-                            {h.status}
-                          </span>
+                          <div className="flex items-center justify-between text-[11px] text-zinc-400 pt-1 border-t border-zinc-800/70">
+                            <span>{h.author_id === workerId ? 'Dibuat oleh Anda' : `Dari: ${h.author_name || 'Rekan Shift'}`}</span>
+                            <span className={readersCount > 0 ? 'text-emerald-400 font-medium' : 'text-zinc-500'}>
+                              {readersCount > 0 ? `Dibaca oleh ${readersCount} orang` : 'Belum dibaca'}
+                            </span>
+                          </div>
                         </div>
-                      </div>
-                      ))}
+                        );
+                      })}
                       <div className="rounded-xl border border-zinc-800 overflow-hidden">
                         <PaginationBar
                           currentPage={tabPage}
